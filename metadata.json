@@ -1,0 +1,6 @@
+{
+  "name": "MCQ Central",
+  "description": "Collaborative social micro-learning platform for competitive exam aspirants to solve, share, and discuss high-yield multiple-choice questions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

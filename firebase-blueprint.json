@@ -1,0 +1,124 @@
+{
+  "entities": {
+    "MCQPost": {
+      "title": "MCQPost",
+      "description": "A competitive exam multiple-choice question posted by an aspirant or educator",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique identifier for the question" },
+        "authorId": { "type": "string", "description": "UID of the authoring aspirant" },
+        "author": {
+          "type": "object",
+          "description": "Public profile metadata of author"
+        },
+        "stream": {
+          "type": "string",
+          "enum": ["tech", "govt", "medical", "engineering", "business"],
+          "description": "Exam stream category"
+        },
+        "examTarget": { "type": "string", "description": "Target exam name like GATE CS or UPSC CSE" },
+        "subTopic": { "type": "string", "description": "Sub-topic subject matter" },
+        "difficulty": {
+          "type": "string",
+          "enum": ["Foundation", "Intermediate", "Rank-Decider"],
+          "description": "Difficulty calibration"
+        },
+        "questionText": { "type": "string", "description": "Question statement" },
+        "codeSnippet": { "type": "string", "description": "Optional code or equation snippet" },
+        "options": {
+          "type": "array",
+          "description": "List of 4 candidate options"
+        },
+        "correctOptionId": { "type": "string", "description": "Identifier of the correct option" },
+        "explanation": {
+          "type": "object",
+          "description": "Detailed explanation with overview, key takeaway, and trap analysis"
+        },
+        "stats": {
+          "type": "object",
+          "description": "Total attempts, correct count, likes, reposts, comments"
+        },
+        "createdAt": { "type": "string", "description": "ISO timestamp of creation" }
+      },
+      "required": ["authorId", "stream", "examTarget", "subTopic", "difficulty", "questionText", "options", "correctOptionId", "explanation"]
+    },
+    "UserVote": {
+      "title": "UserVote",
+      "description": "A student's option submission on a particular MCQ",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID of the user who answered" },
+        "mcqId": { "type": "string", "description": "Target MCQ identifier" },
+        "optionId": { "type": "string", "description": "Selected option ID" },
+        "isCorrect": { "type": "boolean", "description": "Whether the answer was correct" },
+        "createdAt": { "type": "string", "description": "ISO timestamp of answer" }
+      },
+      "required": ["userId", "mcqId", "optionId"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Aspirant profile metadata, study track and streaks",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "User UID" },
+        "name": { "type": "string", "description": "Display name" },
+        "handle": { "type": "string", "description": "Unique username handle" },
+        "bio": { "type": "string", "description": "Study bio and objective" },
+        "avatarColor": { "type": "string", "description": "Tailwind color class for avatar" },
+        "examFocus": { "type": "string", "description": "Target exam" },
+        "targetYear": { "type": "string", "description": "Target exam year" },
+        "institution": { "type": "string", "description": "Current college or coaching institute" },
+        "rankGoal": { "type": "string", "description": "Target All India Rank goal" },
+        "streakDays": { "type": "number", "description": "Consecutive days study streak" },
+        "joinedDate": { "type": "string", "description": "Account creation month/year" }
+      },
+      "required": ["id", "name", "handle"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Discussion comment on an MCQ",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique comment ID" },
+        "mcqId": { "type": "string", "description": "Parent MCQ ID" },
+        "authorId": { "type": "string", "description": "UID of author" },
+        "author": { "type": "object", "description": "Author profile" },
+        "text": { "type": "string", "description": "Comment content" },
+        "likes": { "type": "number", "description": "Like counter" },
+        "createdAt": { "type": "string", "description": "Timestamp" }
+      },
+      "required": ["mcqId", "authorId", "text"]
+    }
+  },
+  "firestore": {
+    "/mcqs/{mcqId}": {
+      "schema": { "$ref": "#/entities/MCQPost" },
+      "description": "Shared repository of all community multiple-choice questions"
+    },
+    "/mcqs/{mcqId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Discussion comments and alternative derivations for an MCQ"
+    },
+    "/mcqs/{mcqId}/votes/{userId}": {
+      "schema": { "$ref": "#/entities/UserVote" },
+      "description": "Records individual student attempts on an MCQ"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public user profiles and aspirant achievement data"
+    },
+    "/users/{userId}/bookmarks/{mcqId}": {
+      "schema": {
+        "title": "Bookmark",
+        "description": "A saved question in user revision vault",
+        "type": "object",
+        "properties": {
+          "mcqId": { "type": "string" },
+          "savedAt": { "type": "string" }
+        },
+        "required": ["mcqId"]
+      },
+      "description": "Private bookmark collection for an aspirant"
+    }
+  }
+}

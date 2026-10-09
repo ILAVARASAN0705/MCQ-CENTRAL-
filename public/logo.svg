@@ -1,0 +1,22 @@
+<svg viewBox="0 0 200 200" width="200" height="200" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="mcqBgGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stopColor="#2563EB" />
+      <stop offset="50%" stopColor="#1D4ED8" />
+      <stop offset="100%" stopColor="#1E40AF" />
+    </linearGradient>
+    <linearGradient id="mcqHighlight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stopColor="#60A5FA" stopOpacity="0.45" />
+      <stop offset="40%" stopColor="#3B82F6" stopOpacity="0.1" />
+      <stop offset="100%" stopColor="#1D4ED8" stopOpacity="0" />
+    </linearGradient>
+    <filter id="mcqSoftShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" floodColor="#1E3A8A" floodOpacity="0.35" />
+    </filter>
+  </defs>
+  <rect x="12" y="12" width="176" height="176" rx="46" ry="46" fill="url(#mcqBgGradient)" filter="url(#mcqSoftShadow)" />
+  <rect x="14" y="14" width="172" height="90" rx="44" ry="44" fill="url(#mcqHighlight)" />
+  <rect x="12" y="12" width="176" height="176" rx="46" ry="46" fill="none" stroke="#93C5FD" stroke-width="1.5" stroke-opacity="0.3" />
+  <text x="100" y="124" text-anchor="middle" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="68" letter-spacing="-1.5">MCQ</text>
+  <path d="M 175 168 Q 175 174 181 174 Q 175 174 175 180 Q 175 174 169 174 Q 175 174 175 168 Z" fill="#FFFFFF" opacity="0.75" />
+</svg>
