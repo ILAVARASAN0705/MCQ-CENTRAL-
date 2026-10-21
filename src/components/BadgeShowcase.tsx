@@ -87,19 +87,19 @@ export const BadgeShowcase: React.FC<BadgeShowcaseProps> = ({ badges }) => {
   return (
     <div className="space-y-5">
       {/* Level & Milestone Progress Bar */}
-      <div className="p-4 sm:p-5 rounded-xl bg-gradient-to-r from-indigo-50/80 via-white to-purple-50/60 border border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-indigo-600" />
-            <span className="text-xs font-bold text-indigo-900 uppercase tracking-wider">
-              Aspirant Honor System
+            <Award className="w-4 h-4 text-slate-800" />
+            <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+              Student Honor System
             </span>
-            <span className="text-xs font-mono font-bold text-indigo-700 bg-indigo-100/70 px-2 py-0.5 rounded-full">
-              Level {Math.max(1, Math.floor(unlockedCount / 3) + 1)} Aspirant
+            <span className="text-xs font-mono font-bold text-slate-700 bg-slate-200/80 px-2 py-0.5 rounded-md">
+              Level {Math.max(1, Math.floor(unlockedCount / 3) + 1)} Scholar
             </span>
           </div>
           <p className="text-xs text-slate-600 mt-1 max-w-xl">
-            Virtual honors awarded automatically as you maintain study streaks, solve challenging rank-deciders, and contribute high-yield questions.
+            Academic achievements recognized as you solve questions, maintain study streaks, and contribute to students worldwide.
           </p>
         </div>
 

@@ -3,20 +3,13 @@ import {
   X, 
   Check, 
   Eye, 
-  PenLine, 
-  Sparkles, 
-  BookOpen, 
   AlertCircle, 
-  Edit3, 
   Trash2, 
   ClipboardPaste, 
-  Zap, 
   Code2, 
-  HelpCircle,
-  ShieldAlert,
-  GraduationCap
+  SlidersHorizontal,
+  FileText
 } from 'lucide-react';
-import confetti from 'canvas-confetti';
 import { useMCQ } from '../context/MCQContext';
 import { ExamStream, DifficultyLevel, MCQPost } from '../types';
 
@@ -27,34 +20,33 @@ interface CreateMCQModalProps {
   initialQuestionText?: string;
 }
 
-// 1-Tap Quick Exam Presets for Fast Categorization
-const EXAM_PRESETS = [
-  { id: 'upsc', label: 'UPSC CSE', icon: '🏛️', stream: 'govt' as ExamStream, target: 'UPSC CSE Prelims', topic: 'Indian Polity & Constitution' },
-  { id: 'gate', label: 'GATE CS', icon: '💻', stream: 'tech' as ExamStream, target: 'GATE CS 2026', topic: 'Data Structures & Algorithms' },
-  { id: 'neet', label: 'NEET PG', icon: '🩺', stream: 'medical' as ExamStream, target: 'NEET PG 2025', topic: 'Clinical Pharmacology' },
-  { id: 'jee', label: 'JEE Adv', icon: '📐', stream: 'engineering' as ExamStream, target: 'JEE Advanced', topic: 'Rotational Mechanics' },
-  { id: 'cat', label: 'CAT Quant', icon: '📊', stream: 'business' as ExamStream, target: 'CAT Quant Aptitude', topic: 'Number Systems & Arithmetic' },
-  { id: 'psc', label: 'State PSC', icon: '⚖️', stream: 'govt' as ExamStream, target: 'State PSC Paper 1', topic: 'Modern Indian History' },
-];
-
 export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({ 
   isOpen, 
   onClose,
   editPost,
   initialQuestionText
 }) => {
-  const { createMCQ, updateMCQ, deleteMCQ, editingMCQ, closeEditModal } = useMCQ();
+  const { 
+    createMCQ, 
+    updateMCQ, 
+    deleteMCQ, 
+    editingMCQ, 
+    closeEditModal,
+    activeSubtopicFilter,
+    currentDifficulty: filterDifficulty,
+    allAvailableTopics,
+    interestedTopics,
+    addCustomTopic
+  } = useMCQ();
 
   const activePost = editPost || editingMCQ;
   const isEditing = Boolean(activePost);
 
-  const [stream, setStream] = useState<ExamStream>('tech');
-  const [examTarget, setExamTarget] = useState('GATE CS 2026');
-  const [subTopic, setSubTopic] = useState('');
-  const [difficulty, setDifficulty] = useState<DifficultyLevel>('Intermediate');
-  const [questionText, setQuestionText] = useState('');
-  const [codeSnippet, setCodeSnippet] = useState('');
+  const [creatorMode, setCreatorMode] = useState<'simple' | 'detailed'>('simple');
+  const [activeTab, setActiveTab] = useState<'edit' | 'preview'>('edit');
 
+  // Core Form Fields
+  const [questionText, setQuestionText] = useState('');
   const [options, setOptions] = useState([
     { label: 'A', text: '' },
     { label: 'B', text: '' },
@@ -62,32 +54,32 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
     { label: 'D', text: '' },
   ]);
   const [correctOptionIndex, setCorrectOptionIndex] = useState(0);
+  const [explanation, setExplanation] = useState('');
+  const [subTopic, setSubTopic] = useState('');
+  const [difficulty, setDifficulty] = useState<DifficultyLevel>('Intermediate');
 
-  const [overview, setOverview] = useState('');
-  const [keyTakeaway, setKeyTakeaway] = useState('');
-  const [trapAnalysis, setTrapAnalysis] = useState('');
-  const [sourceRef, setSourceRef] = useState('');
-
-  // Expandable advanced fields
+  // Detailed / Advanced Fields
+  const [codeSnippet, setCodeSnippet] = useState('');
   const [showCodeInput, setShowCodeInput] = useState(false);
+  const [trapAnalysis, setTrapAnalysis] = useState('');
   const [showTrapInput, setShowTrapInput] = useState(false);
+  const [sourceRef, setSourceRef] = useState('');
   const [showSourceInput, setShowSourceInput] = useState(false);
+
+  // Import from Text Feature
   const [showSmartPaste, setShowSmartPaste] = useState(false);
   const [rawPasteText, setRawPasteText] = useState('');
 
-  const [activeTab, setActiveTab] = useState<'edit' | 'preview'>('edit');
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
-  // Sync state whenever active post changes
   useEffect(() => {
     if (activePost) {
-      setStream(activePost.stream);
-      setExamTarget(activePost.examTarget);
-      setSubTopic(activePost.subTopic);
-      setDifficulty(activePost.difficulty);
+      setActiveTab('edit');
       setQuestionText(activePost.questionText);
+      setSubTopic(activePost.subTopic || '');
+      setDifficulty(activePost.difficulty || 'Intermediate');
       setCodeSnippet(activePost.codeSnippet || '');
       setShowCodeInput(Boolean(activePost.codeSnippet));
 
@@ -97,20 +89,22 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
         setCorrectOptionIndex(correctIdx >= 0 ? correctIdx : 0);
       }
 
-      setOverview(activePost.explanation?.overview || '');
-      setKeyTakeaway(activePost.explanation?.keyTakeaway || '');
+      setExplanation(activePost.explanation?.overview || '');
       setTrapAnalysis(activePost.explanation?.trapAnalysis || '');
       setSourceRef(activePost.explanation?.sourceRef || '');
 
       setShowTrapInput(Boolean(activePost.explanation?.trapAnalysis));
       setShowSourceInput(Boolean(activePost.explanation?.sourceRef));
+
+      if (activePost.codeSnippet || activePost.explanation?.trapAnalysis || activePost.explanation?.sourceRef) {
+        setCreatorMode('detailed');
+      }
     } else {
-      // Default reset for new question
-      setStream('tech');
-      setExamTarget('GATE CS 2026');
-      setSubTopic('');
-      setDifficulty('Intermediate');
+      setActiveTab('edit');
+      setCreatorMode('simple');
       setQuestionText(initialQuestionText || '');
+      setSubTopic(activeSubtopicFilter !== 'all' ? activeSubtopicFilter : '');
+      setDifficulty(filterDifficulty !== 'all' ? filterDifficulty : 'Intermediate');
       setCodeSnippet('');
       setShowCodeInput(false);
       setOptions([
@@ -120,8 +114,7 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
         { label: 'D', text: '' },
       ]);
       setCorrectOptionIndex(0);
-      setOverview('');
-      setKeyTakeaway('');
+      setExplanation('');
       setTrapAnalysis('');
       setSourceRef('');
       setShowTrapInput(false);
@@ -131,7 +124,7 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
     }
     setErrorMessage('');
     setShowDeleteConfirm(false);
-  }, [activePost, isOpen]);
+  }, [activePost, isOpen, activeSubtopicFilter, filterDifficulty, initialQuestionText]);
 
   if (!isOpen) return null;
 
@@ -146,7 +139,6 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
     setOptions((prev) => prev.map((opt, i) => (i === index ? { ...opt, text } : opt)));
   };
 
-  // Smart Parser for pasting questions copied from study notes or PDFs
   const handleParseRawText = () => {
     if (!rawPasteText.trim()) return;
 
@@ -165,7 +157,6 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
     let mode: 'question' | 'options' | 'explanation' = 'question';
 
     for (const line of lines) {
-      // Check for answer key line
       const ansMatch = line.match(answerRegex);
       if (ansMatch) {
         const char = ansMatch[3].toUpperCase();
@@ -176,7 +167,6 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
         continue;
       }
 
-      // Check for explanation line
       const expMatch = line.match(explanationRegex);
       if (expMatch) {
         mode = 'explanation';
@@ -189,7 +179,6 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
         continue;
       }
 
-      // Check for option line (A, B, C, D)
       const optMatch = line.match(optionRegex);
       if (optMatch && parsedOptions.length < 4) {
         mode = 'options';
@@ -229,22 +218,10 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
     setCorrectOptionIndex(parsedAnswerIndex);
 
     if (parsedExplanation) {
-      setOverview(parsedExplanation);
-      setKeyTakeaway(parsedExplanation.slice(0, 120));
+      setExplanation(parsedExplanation);
     }
 
     setShowSmartPaste(false);
-
-    try {
-      confetti({
-        particleCount: 35,
-        spread: 50,
-        origin: { y: 0.6 },
-        colors: ['#10B981', '#34D399', '#F59E0B'],
-      });
-    } catch {
-      // no-op
-    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -252,41 +229,44 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
     setErrorMessage('');
 
     if (!questionText.trim()) {
-      setErrorMessage('Please provide the question prompt.');
+      setErrorMessage('Please enter the question statement.');
       return;
     }
     if (options.some((opt) => !opt.text.trim())) {
-      setErrorMessage('Please fill out all 4 option choices (A, B, C, and D).');
+      setErrorMessage('Please fill in all four options (A, B, C, and D).');
       return;
     }
-    if (!overview.trim()) {
-      setErrorMessage('Please provide a short explanation or step-by-step solution.');
+    if (!explanation.trim()) {
+      setErrorMessage('Please provide an explanation for the correct answer.');
       return;
     }
 
     setIsSubmitting(true);
 
-    // Auto-generate takeaway if left blank so user is never blocked
-    const derivedTakeaway = keyTakeaway.trim() || overview.trim().split('.')[0] || 'Core conceptual takeaway.';
+    const safeStream: ExamStream = activePost?.stream || 'tech';
+    const safeTopic = subTopic.trim() || 'General Knowledge';
 
     const payload = {
-      stream,
-      examTarget: examTarget.trim() || 'Competitive Aspirant Exam',
-      subTopic: subTopic.trim() || 'Core Syllabus',
+      stream: safeStream,
+      examTarget: 'World Knowledge',
+      subTopic: safeTopic,
       difficulty,
       questionText: questionText.trim(),
       codeSnippet: codeSnippet.trim() ? codeSnippet.trim() : undefined,
       options: options.map((opt) => ({ label: opt.label, text: opt.text.trim() })),
       correctOptionIndex,
       explanation: {
-        overview: overview.trim(),
-        keyTakeaway: derivedTakeaway,
+        overview: explanation.trim(),
+        keyTakeaway: explanation.trim().slice(0, 140),
         trapAnalysis: trapAnalysis.trim() || undefined,
         sourceRef: sourceRef.trim() || undefined,
       },
     };
 
     try {
+      if (subTopic.trim()) {
+        addCustomTopic(subTopic.trim(), false);
+      }
       if (isEditing && activePost) {
         await updateMCQ(activePost.id, payload);
       } else {
@@ -314,54 +294,62 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 md:p-6">
-      <div className="bg-white border border-slate-200/90 shadow-2xl rounded-2xl max-w-3xl w-full overflow-hidden flex flex-col h-full sm:h-auto sm:max-h-[92vh] animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 md:p-6">
+      <div className="bg-white border border-slate-200 shadow-xl rounded-xl max-w-2xl w-full overflow-hidden flex flex-col h-full sm:h-auto sm:max-h-[90vh] animate-in fade-in zoom-in-95 duration-150">
         
-        {/* Header Bar - Aspirant Home Theme (Forest Emerald & Warm Cream) */}
-        <div className="px-5 py-4 border-b border-emerald-900/10 bg-[#143D2B] text-white flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#20523A] text-[#86EFAC] flex items-center justify-center font-bold text-base shadow-xs shrink-0 border border-emerald-500/30">
-              {isEditing ? <Edit3 className="w-4 h-4" /> : <BookOpen className="w-4 h-4" />}
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-bold tracking-tight text-white truncate">
-                  {isEditing ? 'Edit Question' : 'Post Aspirant Question'}
-                </h2>
-                <span className="text-[10px] font-mono font-semibold bg-[#20523A] text-[#86EFAC] px-2 py-0.5 rounded-full border border-emerald-500/20">
-                  {isEditing ? 'Live Edit' : 'Aspirant Desk'}
-                </span>
-              </div>
-              <p className="text-xs text-[#84A98C] truncate">
-                {isEditing 
-                  ? 'Update your problem statement, solution keys, and traps'
-                  : 'Contribute a high-yield question for peer revision & deliberate practice'}
-              </p>
-            </div>
+        {/* Clean Editorial Header */}
+        <div className="px-5 py-4 border-b border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold tracking-tight text-slate-900">
+              {isEditing ? 'Edit Question' : 'New Multiple-Choice Question'}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {isEditing ? 'Modify question prompt, options, and rationale' : 'Draft a question and designate the correct answer key'}
+            </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Editor vs Preview Tabs */}
-            <div className="flex items-center bg-[#0D2B1E] p-0.5 rounded-lg text-xs font-medium border border-emerald-800/40">
+          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+            {/* Segmented Mode Control */}
+            <div className="inline-flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200/80 text-xs">
               <button
                 type="button"
-                onClick={() => setActiveTab('edit')}
-                className={`px-3 py-1 rounded-md transition-all flex items-center gap-1.5 ${
-                  activeTab === 'edit'
-                    ? 'bg-[#20523A] text-white font-semibold shadow-xs'
-                    : 'text-[#84A98C] hover:text-white'
+                onClick={() => {
+                  setCreatorMode('simple');
+                  setActiveTab('edit');
+                }}
+                className={`px-3 py-1 rounded-md transition-colors flex items-center gap-1.5 ${
+                  creatorMode === 'simple' && activeTab === 'edit'
+                    ? 'bg-white text-slate-900 font-semibold shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <PenLine className="w-3.5 h-3.5" />
-                <span>Editor</span>
+                <FileText className="w-3.5 h-3.5" />
+                <span>Simple</span>
               </button>
+
               <button
                 type="button"
-                onClick={() => setActiveTab('preview')}
-                className={`px-3 py-1 rounded-md transition-all flex items-center gap-1.5 ${
+                onClick={() => {
+                  setCreatorMode('detailed');
+                  setActiveTab('edit');
+                }}
+                className={`px-3 py-1 rounded-md transition-colors flex items-center gap-1.5 ${
+                  creatorMode === 'detailed' && activeTab === 'edit'
+                    ? 'bg-white text-slate-900 font-semibold shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Detailed</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab(activeTab === 'preview' ? 'edit' : 'preview')}
+                className={`px-3 py-1 rounded-md transition-colors flex items-center gap-1.5 ${
                   activeTab === 'preview'
-                    ? 'bg-[#20523A] text-white font-semibold shadow-xs'
-                    : 'text-[#84A98C] hover:text-white'
+                    ? 'bg-white text-slate-900 font-semibold shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Eye className="w-3.5 h-3.5" />
@@ -372,392 +360,376 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
             <button
               type="button"
               onClick={handleClose}
-              className="p-1.5 text-emerald-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors ml-1"
-              title="Close composer"
+              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+              title="Close"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4 bg-[#FBFBFA]">
+        <div className="p-5 sm:p-6 overflow-y-auto flex-1 bg-white">
           {errorMessage && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+            <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
               <span className="font-medium">{errorMessage}</span>
             </div>
           )}
 
           {activeTab === 'edit' ? (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-6">
               
-              {/* 1. Quick Exam Presets Bar (1-Tap Fill) */}
-              <div className="bg-white rounded-xl border border-slate-200/90 p-3 sm:p-3.5 shadow-2xs space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 font-mono flex items-center gap-1.5">
-                    <GraduationCap className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Quick Exam Presets (1-Tap Selection):</span>
-                  </span>
-                  
-                  {/* Smart Paste Toggle Button */}
-                  <button
-                    type="button"
-                    onClick={() => setShowSmartPaste(!showSmartPaste)}
-                    className="text-[11px] text-emerald-700 hover:text-emerald-800 font-semibold flex items-center gap-1 hover:underline"
-                  >
-                    <ClipboardPaste className="w-3.5 h-3.5" />
-                    <span>{showSmartPaste ? 'Close Quick Paste' : '📋 Quick Paste MCQ Text'}</span>
-                  </button>
-                </div>
+              {/* Top Utility Bar */}
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <span className="text-xs font-medium text-slate-500">
+                  {creatorMode === 'simple'
+                    ? 'Standard format: Question, 4 options, and explanation'
+                    : 'Extended format: Includes code blocks, distractor notes, and citations'}
+                </span>
 
-                {/* Preset Chips */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none touch-pan-x">
-                  {EXAM_PRESETS.map((preset) => (
+                <button
+                  type="button"
+                  onClick={() => setShowSmartPaste(!showSmartPaste)}
+                  className="text-xs text-slate-700 hover:text-slate-900 font-medium flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 hover:bg-slate-200/80 rounded-md transition-colors"
+                >
+                  <ClipboardPaste className="w-3.5 h-3.5 text-slate-500" />
+                  <span>{showSmartPaste ? 'Close Text Import' : 'Import from Text'}</span>
+                </button>
+              </div>
+
+              {/* Plain Text Import Drawer */}
+              {showSmartPaste && (
+                <div className="p-4 rounded-lg border border-slate-200 bg-slate-50 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-800">
+                      Paste raw question text with options (A–D) and answer key
+                    </span>
                     <button
-                      key={preset.id}
                       type="button"
                       onClick={() => {
-                        setStream(preset.stream);
-                        setExamTarget(preset.target);
-                        if (!subTopic) setSubTopic(preset.topic);
+                        setRawPasteText(
+                          `Which protocol is used to securely transfer files over SSH?\nA) FTP\nB) SFTP\nC) HTTP\nD) Telnet\nAns: B\nExplanation: SFTP (SSH File Transfer Protocol) provides secure file access, transfer, and management over an authenticated SSH data stream.`
+                        );
                       }}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 border active:scale-95 ${
-                        examTarget.includes(preset.label)
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-300 font-semibold ring-1 ring-emerald-400 shadow-2xs'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
-                      }`}
+                      className="text-xs text-slate-600 hover:text-slate-900 underline font-medium"
                     >
-                      <span>{preset.icon}</span>
-                      <span>{preset.label}</span>
+                      Load sample format
                     </button>
-                  ))}
-                </div>
-
-                {/* Smart Paste Drawer */}
-                {showSmartPaste && (
-                  <div className="mt-2.5 p-3 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-2 animate-in fade-in duration-150">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-emerald-950 flex items-center gap-1">
-                        <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Paste raw question with options A, B, C, D</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRawPasteText(
-                            `Under which Article of the Indian Constitution is the Election Commission established?\nA) Article 324\nB) Article 320\nC) Article 312\nD) Article 280\nAns: A\nExplanation: Article 324 provides for the superintendence, direction, and control of elections to be vested in an Election Commission.`
-                          );
-                        }}
-                        className="text-[10px] text-emerald-700 hover:underline font-semibold"
-                      >
-                        Try Sample
-                      </button>
-                    </div>
-
-                    <textarea
-                      value={rawPasteText}
-                      onChange={(e) => setRawPasteText(e.target.value)}
-                      rows={4}
-                      placeholder="Paste question with options A, B, C, D and Ans here..."
-                      className="w-full p-2.5 text-xs bg-white rounded-lg border border-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-sans"
-                    />
-
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowSmartPaste(false)}
-                        className="px-2.5 py-1 text-xs text-slate-500 hover:text-slate-700"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleParseRawText}
-                        disabled={!rawPasteText.trim()}
-                        className="px-3.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-xs transition-all active:scale-95 disabled:opacity-50 flex items-center gap-1"
-                      >
-                        <Zap className="w-3 h-3 text-[#86EFAC]" />
-                        <span>Auto-Fill Form Fields</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* 2. Categorization Fields */}
-              <div className="bg-white rounded-xl border border-slate-200/90 p-3 sm:p-4 shadow-2xs space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      Stream Track *
-                    </label>
-                    <select
-                      value={stream}
-                      onChange={(e) => setStream(e.target.value as ExamStream)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white font-medium text-slate-800"
-                    >
-                      <option value="govt">Civil Services & Govt (UPSC, PSC)</option>
-                      <option value="tech">Tech & CS (GATE, DSA)</option>
-                      <option value="medical">Medical Sciences (NEET PG)</option>
-                      <option value="engineering">Engineering Sciences (JEE Adv)</option>
-                      <option value="business">Business & Quant (CAT, GMAT)</option>
-                    </select>
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      Exam Target *
-                    </label>
-                    <input
-                      type="text"
-                      value={examTarget}
-                      onChange={(e) => setExamTarget(e.target.value)}
-                      placeholder="e.g. UPSC CSE 2025, GATE CS"
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white font-medium"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      Difficulty Calibration *
-                    </label>
-                    <select
-                      value={difficulty}
-                      onChange={(e) => setDifficulty(e.target.value as DifficultyLevel)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white font-medium text-slate-800"
-                    >
-                      <option value="Foundation">Foundation (Direct Recall)</option>
-                      <option value="Intermediate">Intermediate (Standard)</option>
-                      <option value="Rank-Decider">Rank-Decider (High Trap / Tricky)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Subject / Sub-Topic *
-                  </label>
-                  <input
-                    type="text"
-                    value={subTopic}
-                    onChange={(e) => setSubTopic(e.target.value)}
-                    placeholder="e.g. Indian Polity, Operating Systems, Rotational Dynamics, Pharmacology"
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white font-medium"
-                    required
+                  <textarea
+                    value={rawPasteText}
+                    onChange={(e) => setRawPasteText(e.target.value)}
+                    rows={4}
+                    placeholder="Paste question, options A–D, and Answer here..."
+                    className="w-full p-2.5 text-xs bg-white rounded-md border border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-500 font-sans text-slate-900"
                   />
-                </div>
-              </div>
 
-              {/* 3. Question Prompt Box */}
-              <div className="bg-white rounded-xl border border-slate-200/90 p-3 sm:p-4 shadow-2xs space-y-2">
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowSmartPaste(false)}
+                      className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleParseRawText}
+                      disabled={!rawPasteText.trim()}
+                      className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-md text-xs font-semibold transition-colors disabled:opacity-40"
+                    >
+                      Parse into Fields
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* 1. Question Statement */}
+              <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold text-slate-900">
-                    Question Prompt / Problem Statement *
+                  <label className="block text-xs font-semibold text-slate-800">
+                    Question Statement <span className="text-rose-500">*</span>
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => setShowCodeInput(!showCodeInput)}
-                    className="text-[11px] text-slate-500 hover:text-emerald-700 font-semibold flex items-center gap-1"
-                  >
-                    <Code2 className="w-3.5 h-3.5" />
-                    <span>{showCodeInput ? 'Hide Code / Equation' : '+ Add Code / Math'}</span>
-                  </button>
+                  {creatorMode === 'detailed' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowCodeInput(!showCodeInput)}
+                      className="text-xs text-slate-600 hover:text-slate-900 font-medium flex items-center gap-1"
+                    >
+                      <Code2 className="w-3.5 h-3.5 text-slate-500" />
+                      <span>{showCodeInput ? 'Remove Code Block' : 'Add Code Block'}</span>
+                    </button>
+                  )}
                 </div>
 
                 <textarea
                   value={questionText}
                   onChange={(e) => setQuestionText(e.target.value)}
                   rows={3}
-                  placeholder="State the clear competitive question prompt here..."
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white text-slate-900 leading-relaxed font-sans"
+                  placeholder="Enter a clear, unambiguous question prompt..."
+                  className="w-full p-3 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-600 bg-white transition-colors text-slate-900 placeholder:text-slate-400"
                   required
                 />
 
                 {showCodeInput && (
-                  <div className="pt-1">
-                    <label className="block text-[10px] font-mono text-slate-500 mb-1">
-                      Code Snippet / Formatted Formula:
+                  <div className="space-y-1.5 pt-1">
+                    <label className="block text-xs font-medium text-slate-600">
+                      Code Block (Optional)
                     </label>
                     <textarea
                       value={codeSnippet}
                       onChange={(e) => setCodeSnippet(e.target.value)}
-                      rows={2}
-                      placeholder="e.g. C / Python code snippet or mathematical equation..."
-                      className="w-full p-2.5 font-mono text-xs rounded-lg border border-slate-700 bg-slate-900 text-[#86EFAC] focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      rows={3}
+                      placeholder="int x = 5;\nreturn x << 1;"
+                      className="w-full p-3 text-xs font-mono rounded-lg border border-slate-300 bg-slate-950 text-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-500"
                     />
                   </div>
                 )}
               </div>
 
-              {/* 4. Options Choices with 1-Click Correct Key Designation */}
-              <div className="bg-white rounded-xl border border-slate-200/90 p-3 sm:p-4 shadow-2xs space-y-2.5">
-                <div className="flex items-center justify-between pb-1 border-b border-slate-100">
-                  <label className="block text-xs font-bold text-slate-900">
-                    Options & Correct Answer Key *
+              {/* 2. Answer Options */}
+              <div className="space-y-3 pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-slate-800">
+                    Answer Options <span className="text-rose-500">*</span>
                   </label>
-                  <span className="text-[11px] text-emerald-800 font-semibold flex items-center gap-1">
-                    <Check className="w-3.5 h-3.5 text-emerald-600 stroke-[3]" />
-                    <span>Click the letter (A, B, C, D) to mark correct key</span>
+                  <span className="text-xs text-slate-500">
+                    Correct answer: <strong className="text-slate-900 font-mono">Option {options[correctOptionIndex]?.label}</strong>
                   </span>
                 </div>
 
-                <div className="space-y-2">
-                  {options.map((option, idx) => {
-                    const isCorrect = correctOptionIndex === idx;
+                <div className="space-y-2.5">
+                  {options.map((opt, index) => {
+                    const isCorrect = correctOptionIndex === index;
                     return (
                       <div
-                        key={option.label}
-                        className={`flex items-center gap-2 p-2 rounded-xl border transition-all ${
+                        key={opt.label}
+                        className={`flex items-center gap-3 p-2.5 rounded-lg border transition-all ${
                           isCorrect
-                            ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-400 shadow-2xs'
-                            : 'border-slate-200 bg-slate-50/50 hover:border-slate-300'
+                            ? 'bg-slate-50 border-slate-900 ring-1 ring-slate-900/10 shadow-2xs'
+                            : 'bg-white border-slate-200 hover:border-slate-300'
                         }`}
                       >
+                        {/* Option Letter Indicator */}
                         <button
                           type="button"
-                          onClick={() => setCorrectOptionIndex(idx)}
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 transition-all active:scale-95 ${
+                          onClick={() => setCorrectOptionIndex(index)}
+                          className={`w-7 h-7 rounded-md font-mono text-xs font-bold flex items-center justify-center shrink-0 transition-colors ${
                             isCorrect
-                              ? 'bg-emerald-700 text-white shadow-xs scale-105'
-                              : 'bg-white border border-slate-300 text-slate-600 hover:border-slate-400 hover:text-slate-900'
+                              ? 'bg-slate-900 text-white'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                           }`}
-                          title={`Click to mark Option ${option.label} as correct`}
+                          title={`Mark Option ${opt.label} as correct answer`}
                         >
-                          {isCorrect ? '✓' : option.label}
+                          {opt.label}
                         </button>
 
+                        {/* Option Text Input */}
                         <input
                           type="text"
-                          value={option.text}
-                          onChange={(e) => handleOptionTextChange(idx, e.target.value)}
-                          placeholder={`Enter Option ${option.label} choice text...`}
-                          className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white text-slate-900 font-medium"
+                          value={opt.text}
+                          onChange={(e) => handleOptionTextChange(index, e.target.value)}
+                          placeholder={`Enter text for Option ${opt.label}...`}
+                          className="flex-1 px-2 py-1 text-sm bg-transparent border-0 focus:outline-none focus:ring-0 text-slate-900 placeholder:text-slate-400 font-normal"
                           required
                         />
 
-                        {isCorrect && (
-                          <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md shrink-0 flex items-center gap-1">
-                            <Check className="w-3 h-3 stroke-[3]" />
-                            <span>Correct Key</span>
-                          </span>
-                        )}
+                        {/* Set Correct Action */}
+                        <button
+                          type="button"
+                          onClick={() => setCorrectOptionIndex(index)}
+                          className={`px-3 py-1 rounded-md text-xs font-semibold shrink-0 transition-all flex items-center gap-1.5 ${
+                            isCorrect
+                              ? 'bg-slate-900 text-white'
+                              : 'text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 border border-slate-200'
+                          }`}
+                        >
+                          {isCorrect && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                          <span>{isCorrect ? 'Correct Answer' : 'Mark Correct'}</span>
+                        </button>
                       </div>
                     );
                   })}
                 </div>
               </div>
 
-              {/* 5. Solution & Rationale (Unified & Simple) */}
-              <div className="bg-white rounded-xl border border-slate-200/90 p-3 sm:p-4 shadow-2xs space-y-3">
-                <div className="flex items-center justify-between pb-1 border-b border-slate-100">
-                  <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                    <BookOpen className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Step-by-Step Solution & Rationale *</span>
-                  </span>
-                  <span className="text-[10px] text-slate-400">Helps peers remember during revision</span>
-                </div>
-
+              {/* 3. Explanation / Rationale */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <label className="block text-xs font-semibold text-slate-800">
+                  Explanation & Rationale <span className="text-rose-500">*</span>
+                </label>
                 <textarea
-                  value={overview}
-                  onChange={(e) => setOverview(e.target.value)}
+                  value={explanation}
+                  onChange={(e) => setExplanation(e.target.value)}
                   rows={2}
-                  placeholder="Explain why the designated option is correct with conceptual steps..."
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white text-slate-900 font-sans"
+                  placeholder="Provide authoritative reasoning verifying why the designated option is correct..."
+                  className="w-full p-3 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 bg-white transition-colors text-slate-900 placeholder:text-slate-400"
                   required
                 />
-
-                {/* Optional Helpful Field Toggles */}
-                <div className="flex items-center gap-3 pt-1 text-xs">
-                  {!showTrapInput && (
-                    <button
-                      type="button"
-                      onClick={() => setShowTrapInput(true)}
-                      className="text-[11px] text-amber-700 hover:text-amber-800 font-semibold flex items-center gap-1 hover:underline"
-                    >
-                      <ShieldAlert className="w-3 h-3 text-amber-600" />
-                      <span>+ Add Trap Analysis</span>
-                    </button>
-                  )}
-
-                  {!showSourceInput && (
-                    <button
-                      type="button"
-                      onClick={() => setShowSourceInput(true)}
-                      className="text-[11px] text-slate-600 hover:text-slate-900 font-semibold flex items-center gap-1 hover:underline"
-                    >
-                      <HelpCircle className="w-3 h-3 text-slate-400" />
-                      <span>+ Add Textbook / PYQ Source</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* Optional Trap Warning Input */}
-                {showTrapInput && (
-                  <div className="p-3 rounded-xl bg-amber-50/60 border border-amber-200/80 space-y-1 animate-in fade-in duration-150">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-[11px] font-bold text-amber-900 flex items-center gap-1">
-                        <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
-                        <span>Examiner Distractor & Trap Warning</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTrapAnalysis('');
-                          setShowTrapInput(false);
-                        }}
-                        className="text-[10px] text-amber-700 hover:text-amber-900"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                    <input
-                      type="text"
-                      value={trapAnalysis}
-                      onChange={(e) => setTrapAnalysis(e.target.value)}
-                      placeholder="e.g. Option C is a common distractor because students confuse Section 14 with Section 21"
-                      className="w-full px-3 py-1.5 text-xs rounded-lg border border-amber-200 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white text-slate-900"
-                    />
-                  </div>
-                )}
-
-                {/* Optional Source Reference Input */}
-                {showSourceInput && (
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 animate-in fade-in duration-150">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-[11px] font-bold text-slate-700">
-                        Citation / PYQ Source
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSourceRef('');
-                          setShowSourceInput(false);
-                        }}
-                        className="text-[10px] text-slate-500 hover:text-slate-700"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                    <input
-                      type="text"
-                      value={sourceRef}
-                      onChange={(e) => setSourceRef(e.target.value)}
-                      placeholder="e.g. NCERT Class 12 Chapter 4 / UPSC Prelims 2023 Paper I Q14"
-                      className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-500 bg-white text-slate-900"
-                    />
-                  </div>
-                )}
               </div>
 
-              {/* Action Buttons */}
-              <div className="pt-2 flex items-center justify-between">
+              {/* 4. Topic & Difficulty */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-800 mb-1.5">
+                    Subject / Topic Area
+                  </label>
+                  <input
+                    type="text"
+                    value={subTopic}
+                    onChange={(e) => setSubTopic(e.target.value)}
+                    placeholder="Choose below or type your own topic..."
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 bg-white text-slate-900 placeholder:text-slate-400"
+                  />
+                  {/* Quick-Select Pre-Created & Custom Topics */}
+                  <div className="mt-2 flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+                    {(interestedTopics.length > 0
+                      ? [
+                          ...interestedTopics,
+                          ...allAvailableTopics
+                            .map((t) => t.name)
+                            .filter((n) => !interestedTopics.includes(n)),
+                        ]
+                      : allAvailableTopics.map((t) => t.name)
+                    )
+                      .slice(0, 8)
+                      .map((tName) => {
+                        const isSelected = subTopic.trim().toLowerCase() === tName.toLowerCase();
+                        return (
+                          <button
+                            key={tName}
+                            type="button"
+                            onClick={() => setSubTopic(tName)}
+                            className={`px-2 py-0.5 rounded text-[11px] font-medium whitespace-nowrap border transition-colors shrink-0 ${
+                              isSelected
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+                            }`}
+                          >
+                            {tName}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-800 mb-1.5">
+                    Difficulty Level
+                  </label>
+                  <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200/80">
+                    {(['Foundation', 'Intermediate', 'Rank-Decider'] as DifficultyLevel[]).map((lvl) => {
+                      const label = lvl === 'Foundation' ? 'Beginner' : lvl === 'Rank-Decider' ? 'Advanced' : 'Intermediate';
+                      const isSelected = difficulty === lvl;
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => setDifficulty(lvl)}
+                          className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors text-center ${
+                            isSelected
+                              ? 'bg-slate-900 text-white font-semibold shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* 5. Detailed Mode Optional Fields */}
+              {creatorMode === 'detailed' && (
+                <div className="pt-3 border-t border-slate-100 space-y-3">
+                  <div className="flex items-center gap-4 text-xs">
+                    {!showTrapInput && (
+                      <button
+                        type="button"
+                        onClick={() => setShowTrapInput(true)}
+                        className="text-xs text-slate-600 hover:text-slate-900 font-medium underline underline-offset-2"
+                      >
+                        + Add Distractor Analysis
+                      </button>
+                    )}
+
+                    {!showSourceInput && (
+                      <button
+                        type="button"
+                        onClick={() => setShowSourceInput(true)}
+                        className="text-xs text-slate-600 hover:text-slate-900 font-medium underline underline-offset-2"
+                      >
+                        + Add Source Citation
+                      </button>
+                    )}
+                  </div>
+
+                  {showTrapInput && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="block text-xs font-semibold text-slate-700">
+                          Distractor Analysis (Common Misconceptions)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTrapAnalysis('');
+                            setShowTrapInput(false);
+                          }}
+                          className="text-xs text-slate-400 hover:text-slate-700"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        value={trapAnalysis}
+                        onChange={(e) => setTrapAnalysis(e.target.value)}
+                        placeholder="Explain why a common wrong option is a misconception..."
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-600 bg-white text-slate-900"
+                      />
+                    </div>
+                  )}
+
+                  {showSourceInput && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="block text-xs font-semibold text-slate-700">
+                          Source Citation
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSourceRef('');
+                            setShowSourceInput(false);
+                          }}
+                          className="text-xs text-slate-400 hover:text-slate-700"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        value={sourceRef}
+                        onChange={(e) => setSourceRef(e.target.value)}
+                        placeholder="e.g. Textbook reference, journal article, or standard paper"
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-600 bg-white text-slate-900"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Footer Actions */}
+              <div className="pt-4 border-t border-slate-200 flex items-center justify-between">
                 {isEditing && activePost ? (
                   showDeleteConfirm ? (
-                    <div className="flex items-center gap-2 bg-rose-50 p-1.5 rounded-lg border border-rose-200">
-                      <span className="text-[11px] text-rose-700 font-semibold pl-1">
-                        Permanently delete?
+                    <div className="flex items-center gap-2 bg-rose-50 px-2.5 py-1.5 rounded-lg border border-rose-200">
+                      <span className="text-xs text-rose-700 font-medium">
+                        Confirm deletion?
                       </span>
                       <button
                         type="button"
@@ -770,7 +742,7 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowDeleteConfirm(false)}
-                        className="px-2 py-1 text-slate-600 hover:text-slate-800 text-xs font-medium"
+                        className="px-2 py-1 text-slate-600 hover:text-slate-900 text-xs font-medium"
                       >
                         Cancel
                       </button>
@@ -779,7 +751,7 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowDeleteConfirm(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg border border-rose-200 transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Delete Question</span>
@@ -793,44 +765,36 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
                   <button
                     type="button"
                     onClick={handleClose}
-                    className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
+                    className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="px-5 py-2.5 text-xs sm:text-sm font-bold text-white bg-[#143D2B] hover:bg-[#1B4E37] active:bg-[#0D2B1E] rounded-xl shadow-xs border border-emerald-600/30 transition-all flex items-center gap-2 active:scale-95 disabled:opacity-50"
+                    className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-slate-950 rounded-lg shadow-2xs transition-colors disabled:opacity-50"
                   >
-                    {isEditing ? <Edit3 className="w-4 h-4 text-[#86EFAC]" /> : <Check className="w-4 h-4 stroke-[3] text-[#86EFAC]" />}
-                    <span>{isSubmitting ? 'Saving Question...' : isEditing ? 'Save Changes' : 'Publish Question to Feed'}</span>
+                    {isSubmitting ? 'Saving...' : isEditing ? 'Save Changes' : 'Publish Question'}
                   </button>
                 </div>
               </div>
             </form>
           ) : (
-            /* Live Card Preview Tab */
+            /* Preview Tab */
             <div className="space-y-4">
-              <p className="text-xs text-slate-500">
-                This is how your question will appear on your peers' timelines:
-              </p>
-              <div className="p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-3">
-                <div className="text-xs font-medium text-slate-500 flex items-center gap-2 flex-wrap">
-                  <span className="font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60 font-mono text-[10px]">
-                    {examTarget || 'Exam Target'}
-                  </span>
-                  <span>·</span>
-                  <span>{subTopic || 'Subtopic'}</span>
-                  <span>·</span>
-                  <span className="font-mono text-[11px] text-slate-600">{difficulty}</span>
+              <div className="p-5 rounded-xl border border-slate-200 bg-white space-y-4">
+                <div className="text-xs text-slate-500 flex items-center gap-2 flex-wrap">
+                  <span className="font-semibold text-slate-800">{subTopic || 'General Knowledge'}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{difficulty === 'Rank-Decider' ? 'Advanced' : difficulty}</span>
                 </div>
 
                 <h3 className="text-sm sm:text-base font-semibold text-slate-900 whitespace-pre-line leading-relaxed">
-                  {questionText || 'Your problem statement will appear here...'}
+                  {questionText || 'Question prompt will appear here...'}
                 </h3>
 
                 {codeSnippet && (
-                  <pre className="p-3 rounded-xl bg-slate-900 text-[#86EFAC] text-xs font-mono overflow-x-auto">
+                  <pre className="p-3 rounded-lg bg-slate-950 text-slate-100 text-xs font-mono overflow-x-auto">
                     {codeSnippet}
                   </pre>
                 )}
@@ -841,23 +805,23 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
                     return (
                       <div
                         key={i}
-                        className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+                        className={`p-3 rounded-lg border text-xs flex items-center justify-between gap-3 ${
                           isCorrect
-                            ? 'border-emerald-500 bg-emerald-50/60 text-emerald-950 font-semibold shadow-2xs'
-                            : 'border-slate-200 bg-slate-50/50 text-slate-700'
+                            ? 'border-slate-900 bg-slate-50 text-slate-900 font-medium ring-1 ring-slate-900/10'
+                            : 'border-slate-200 bg-white text-slate-700'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className={`w-6 h-6 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 ${
-                            isCorrect ? 'bg-emerald-700 text-white' : 'bg-white border border-slate-300 text-slate-700'
+                          <span className={`w-6 h-6 rounded font-mono text-xs font-bold flex items-center justify-center shrink-0 ${
+                            isCorrect ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
                           }`}>
                             {opt.label}
                           </span>
                           <span className="truncate">{opt.text || `Option ${opt.label}`}</span>
                         </div>
                         {isCorrect && (
-                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/90 px-2 py-0.5 rounded shrink-0">
-                            Designated Key ✓
+                          <span className="text-xs font-semibold text-slate-900 bg-slate-200/80 px-2 py-0.5 rounded shrink-0">
+                            Correct Answer
                           </span>
                         )}
                       </div>
@@ -865,22 +829,21 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
                   })}
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 text-xs space-y-1.5 mt-2">
-                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    <span>Solution Preview:</span>
+                <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80 text-xs space-y-1.5">
+                  <div className="font-semibold text-slate-900">
+                    Explanation
                   </div>
                   <p className="text-slate-700 leading-relaxed">
-                    {overview || 'Step-by-step rationale will appear here.'}
+                    {explanation || 'Explanation will appear here.'}
                   </p>
                   {trapAnalysis && (
-                    <div className="text-amber-800 text-[11px] pt-1">
-                      ⚠️ <strong>Trap:</strong> {trapAnalysis}
+                    <div className="text-slate-600 text-xs pt-1 border-t border-slate-200/60 mt-2">
+                      <strong className="text-slate-800">Distractor Note:</strong> {trapAnalysis}
                     </div>
                   )}
                   {sourceRef && (
-                    <div className="text-slate-500 text-[10px] font-mono pt-1">
-                      Reference: {sourceRef}
+                    <div className="text-slate-500 text-[11px] pt-1">
+                      Source: {sourceRef}
                     </div>
                   )}
                 </div>
@@ -890,9 +853,9 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveTab('edit')}
-                  className="px-4 py-2 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
+                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
                 >
-                  ← Return to Editor
+                  Back to Editor
                 </button>
               </div>
             </div>

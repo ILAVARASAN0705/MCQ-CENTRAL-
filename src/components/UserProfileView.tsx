@@ -22,7 +22,9 @@ import {
   Target,
   Sun,
   Moon,
-  Sparkles
+  Sparkles,
+  Lock,
+  KeyRound
 } from 'lucide-react';
 import { useMCQ } from '../context/MCQContext';
 import { ActivityHeatmap } from './ActivityHeatmap';
@@ -31,6 +33,7 @@ import { evaluateAspirantBadges } from '../data/badgeSystem';
 import { MCQCard } from './MCQCard';
 import { ExamStream, DifficultyLevel } from '../types';
 import { getCategoryIcon } from './SaveToCollectionModal';
+import { SupremeLeaderDashboard } from './SupremeLeaderDashboard';
 
 export const UserProfileView: React.FC = () => {
   const { 
@@ -45,11 +48,27 @@ export const UserProfileView: React.FC = () => {
     setCurrentView,
     setCurrentStream,
     collections,
+    isSupremeLeaderUnlocked,
+    unlockSupremeLeader,
+    lockSupremeLeader,
   } = useMCQ();
 
-  const [activeTab, setActiveTab] = useState<'heatmap' | 'created' | 'solved' | 'bookmarks' | 'badges'>('heatmap');
+  const [activeTab, setActiveTab] = useState<'heatmap' | 'created' | 'solved' | 'bookmarks' | 'badges' | 'supreme-leader'>('heatmap');
   const [profileCollectionFilter, setProfileCollectionFilter] = useState<string>('all');
   const [isEditing, setIsEditing] = useState(false);
+  const [supremePasscode, setSupremePasscode] = useState('');
+  const [passcodeError, setPasscodeError] = useState('');
+
+  const handleUnlockSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const success = unlockSupremeLeader(supremePasscode);
+    if (!success) {
+      setPasscodeError('Invalid secret passcode. Access denied.');
+    } else {
+      setPasscodeError('');
+      setSupremePasscode('');
+    }
+  };
   
   // Edit form state
   const [editForm, setEditForm] = useState({
@@ -93,13 +112,13 @@ export const UserProfileView: React.FC = () => {
     0
   );
 
-  // Stream performance calculations
-  const streams: { id: ExamStream; label: string; icon: string }[] = [
-    { id: 'tech', label: 'Tech & CS (GATE & DSA)', icon: '💻' },
-    { id: 'govt', label: 'Civil Services (UPSC & PSC)', icon: '🏛️' },
-    { id: 'medical', label: 'Medical Sciences (NEET PG)', icon: '🩺' },
-    { id: 'engineering', label: 'Engineering (JEE Adv)', icon: '📐' },
-    { id: 'business', label: 'Business & Quant (CAT & GMAT)', icon: '📈' },
+  // Domain performance calculations
+  const streams: { id: ExamStream; label: string }[] = [
+    { id: 'tech', label: 'Computer Science, AI & Systems' },
+    { id: 'govt', label: 'World History, Policy & Law' },
+    { id: 'medical', label: 'Medical Sciences & Biology' },
+    { id: 'engineering', label: 'Physics & Engineering' },
+    { id: 'business', label: 'Economics & Quantitative Logic' },
   ];
 
   const streamStats = streams.map((st) => {
@@ -174,7 +193,7 @@ export const UserProfileView: React.FC = () => {
                 </span>
                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200/60">
                   <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
-                  Verified Aspirant
+                  Global Contributor
                 </span>
               </div>
 
@@ -242,7 +261,7 @@ export const UserProfileView: React.FC = () => {
         {isEditing && (
           <form onSubmit={handleSaveProfile} className="mt-5 pt-5 border-t border-slate-100 space-y-4">
             <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-              Edit Aspirant Credentials
+              Edit Profile Details
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
@@ -268,41 +287,41 @@ export const UserProfileView: React.FC = () => {
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block font-medium text-slate-700 mb-1">Primary Exam Focus</label>
+                <label className="block font-medium text-slate-700 mb-1">Field of Study / Academic Focus</label>
                 <input
                   type="text"
                   value={editForm.examFocus}
                   onChange={(e) => setEditForm({ ...editForm, examFocus: e.target.value })}
-                  placeholder="e.g. UPSC CSE 2026 & GATE CS"
+                  placeholder="e.g. Computer Science, Medicine, World History"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   required
                 />
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">Institution / Base</label>
+                <label className="block font-medium text-slate-700 mb-1">Institution / University</label>
                 <input
                   type="text"
                   value={editForm.institution}
                   onChange={(e) => setEditForm({ ...editForm, institution: e.target.value })}
-                  placeholder="e.g. IIT Delhi / Self-Study"
+                  placeholder="e.g. Stanford University / Self-Taught"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
               <div>
-                <label className="block font-medium text-slate-700 mb-1">Rank / Percentile Target</label>
+                <label className="block font-medium text-slate-700 mb-1">Academic Goal</label>
                 <input
                   type="text"
                   value={editForm.rankGoal}
                   onChange={(e) => setEditForm({ ...editForm, rankGoal: e.target.value })}
-                  placeholder="e.g. Top 50 AIR or 99.9%ile"
+                  placeholder="e.g. Master Knowledge, Top 1% Global"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block font-medium text-slate-700 mb-1">Aspirant Bio</label>
+                <label className="block font-medium text-slate-700 mb-1">About Me / Bio</label>
                 <textarea
                   value={editForm.bio}
                   onChange={(e) => setEditForm({ ...editForm, bio: e.target.value })}
@@ -416,7 +435,7 @@ export const UserProfileView: React.FC = () => {
             <div key={st.id} className="p-3 rounded-lg bg-slate-50/70 border border-slate-100 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="text-base">{st.icon}</span>
+                  <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" />
                   <span className="text-xs font-semibold text-slate-800">{st.label}</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs font-mono">
@@ -514,6 +533,26 @@ export const UserProfileView: React.FC = () => {
           >
             <Award className="w-3.5 h-3.5" />
             <span>Honors & Badges ({badges.filter((b) => b.unlocked).length}/{badges.length})</span>
+          </button>
+
+          {/* Secret Creator Supreme Leader Tab */}
+          <button
+            onClick={() => setActiveTab('supreme-leader')}
+            className={`py-3 px-3 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'supreme-leader'
+                ? 'border-amber-500 text-amber-800 bg-amber-50/70 font-bold'
+                : 'border-transparent text-amber-800 hover:text-amber-950 hover:bg-amber-50/40'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
+            <span>Supreme Leader Console</span>
+            {isSupremeLeaderUnlocked ? (
+              <span className="text-[10px] font-mono px-1.5 py-0.2 bg-amber-200 text-amber-900 rounded font-bold">
+                OPEN
+              </span>
+            ) : (
+              <Lock className="w-3 h-3 text-amber-600" />
+            )}
           </button>
         </div>
 
@@ -764,6 +803,64 @@ export const UserProfileView: React.FC = () => {
           {/* TAB 5: Honors & Badges (Virtual Badge System) */}
           {activeTab === 'badges' && (
             <BadgeShowcase badges={badges} />
+          )}
+
+          {/* TAB 6: Supreme Leader Managing Dashboard (Passcode Protected) */}
+          {activeTab === 'supreme-leader' && (
+            <div className="space-y-4">
+              {!isSupremeLeaderUnlocked ? (
+                <div className="max-w-md mx-auto my-8 p-6 sm:p-8 bg-slate-900 text-white rounded-2xl border border-amber-500/40 shadow-2xl text-center space-y-4">
+                  <div className="w-14 h-14 rounded-2xl bg-amber-500/20 text-amber-400 mx-auto flex items-center justify-center border border-amber-500/30">
+                    <KeyRound className="w-7 h-7" />
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-mono tracking-widest text-amber-400 uppercase font-bold">
+                      Creator Authentication Gate
+                    </div>
+                    <h4 className="text-lg font-extrabold text-white mt-1">
+                      Supreme Leader Console
+                    </h4>
+                    <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto">
+                      Enter your secret creator passcode to unlock moderation controls, platform broadcasts, and test management.
+                    </p>
+                  </div>
+
+                  <form onSubmit={handleUnlockSubmit} className="space-y-3 pt-2">
+                    <div>
+                      <input
+                        type="password"
+                        required
+                        autoFocus
+                        placeholder="Enter Supreme Code (e.g. 1337)..."
+                        value={supremePasscode}
+                        onChange={(e) => {
+                          setSupremePasscode(e.target.value);
+                          setPasscodeError('');
+                        }}
+                        className="w-full text-center tracking-widest text-sm font-mono px-4 py-3 bg-slate-800 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                      {passcodeError && (
+                        <p className="text-xs text-red-400 mt-1.5 font-medium">{passcodeError}</p>
+                      )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold rounded-xl text-xs shadow-md transition-all cursor-pointer"
+                    >
+                      Authenticate as Supreme Leader
+                    </button>
+                  </form>
+
+                  <div className="text-[11px] text-slate-500 pt-3 border-t border-slate-800 flex items-center justify-center gap-1.5">
+                    <span>Creator master code:</span>
+                    <code className="text-amber-400 font-mono font-bold bg-slate-800 px-1.5 py-0.5 rounded">1337</code>
+                  </div>
+                </div>
+              ) : (
+                <SupremeLeaderDashboard />
+              )}
+            </div>
           )}
         </div>
       </div>

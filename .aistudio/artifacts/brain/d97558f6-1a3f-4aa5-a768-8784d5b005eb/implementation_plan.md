@@ -1,107 +1,138 @@
-# Implementation Plan: Multi-Dimensional MCQ Filter System & Smart Creator Suggestions
+# Strategic Brand Identity & Naming Architecture
 
-A comprehensive filtering and category memory system for MCQ Central to allow instant identification and targeting of practice questions, seamless pre-filter synchronization into the question composer, 1-tap historical suggestion chips, and a unified domain color language.
-
----
-
-### User Review & Confirmed Preferences
-
-> [!IMPORTANT]
-> The architectural and design decisions below directly incorporate your selections from the Phase 1 questionnaire:
->
-> - **Filter Presentation**: Multi-row horizontal pill tags with active indicators and item count badges.
-> - **Creator Suggestions**: 1-tap recent category chips positioned cleanly above the input fields for fast categorization.
-> - **Prioritized Filter Criteria**: Primary focus on **Exam Target** (e.g. UPSC CSE, GATE CS, NEET PG), **Subtopic/Module** (e.g. Polity, Algorithms, Pharmacology), and **Solved Status** (Unsolved, Correct, Incorrect).
+Authoritative, elite institutional brand proposals curated for a premier competitive examination and civil services academy, with matching taglines, crest symbology, and in-app preset integration.
 
 ---
 
-## 1. Feature Specifications & UX Architecture
+## 1. Top Recommended Brand Names
 
-### A. Multi-Row Interactive Filter Bar (Main Feed & Telegram View)
-Positioned right below the Hero Banner / Top Header, providing instant 1-click segmentation without overwhelming dropdown menus:
+### Category A: Sovereign & Governance Prestige
+Evokes merit, constitutional service, high administrative office, and national distinction.
 
-1. **Row 1: Solved Status Filter (Diagnostic Intent)**
-   - `All Questions` (total count)
-   - `Unattempted / New` (blue indicator, focusing on unattempted questions)
-   - `Needs Revision / Incorrect` (rose indicator, instant trap question review)
-   - `Mastered / Correct` (emerald indicator, solved questions review)
+1. **VALIANT** *(Valiant — 'The Standard of Merit & Valor')*
+   - **Etymology**: Latin *valere* (to be strong, worthy, influential).
+   - **Taglines**: 
+     - *Primary*: "Excellence in Public Governance"
+     - *Alternative*: "The Civil Services Benchmark"
+   - **Archetype**: The Ruler / The Guardian
+   - **Visual Crest Symbol**: Sovereign Lion & Laurel Wreath with Roman Pillar.
+   - **Atmosphere**: Deep Oxford Navy, Gold Trim, stately serif typography.
 
-2. **Row 2: Exam Target Filter (Aspirant Syllabus Scope)**
-   - `All Exams`
-   - Dynamically generated pills for active targets (e.g., `GATE CS 2026`, `UPSC CSE 2026`, `NEET PG 2026`, `JEE Advanced`, `CAT Quant`) with item counters and stream-coded accent dots.
-   - Active state highlighted with solid domain background and white text.
+2. **PRAETOR** *(Praetor — 'The Ancient Magistrate & Guardian')*
+   - **Etymology**: Classical Latin *praetor* ("leader, magistrate who safeguards justice and administrative leadership").
+   - **Taglines**:
+     - *Primary*: "Leadership Through Merit"
+     - *Alternative*: "Gateway to Civil Leadership"
+   - **Archetype**: The Sage & Commander
+   - **Visual Crest Symbol**: Double-edged balance scale surmounted by a golden quill and olive branches.
+   - **Atmosphere**: Royal Imperial Blue, Polished Brass accents.
 
-3. **Row 3: Contextual Subtopics / Subjects**
-   - Automatically adapts based on selected stream or exam target.
-   - When UPSC is selected: displays `Polity & Governance`, `Modern History`, `Economy`, `Environment & Ecology`.
-   - When GATE CS is selected: displays `Data Structures & Algorithms`, `Operating Systems`, `Computer Networks`, `Database Systems`.
-   - Quick `Clear All Filters` button visible whenever any non-default filter is active.
-
-### B. Pre-Filter Sync into Creator Modal
-- If an aspirant is currently filtering by `UPSC CSE` and `Polity & Governance` on their study feed and clicks **Contribute / Post MCQ**, the `CreateMCQModal` automatically pre-populates:
-  - Stream: `Civil Services & Govt` (`govt`)
-  - Exam Target: `UPSC CSE 2026`
-  - Sub-Topic: `Polity & Governance`
-- This eliminates redundant re-typing and maintains context between browsing and authoring.
-
-### C. 1-Tap Historical Suggestion Chips in Creator Modal
-- Memory store in `localStorage` (`mcq_creator_history_v1`) tracking the user's most frequently and recently used:
-  - **Recent Exam Targets** (e.g., `UPSC CSE 2026`, `GATE CS 2026`, `State PSC`)
-  - **Recent Sub-Topics** (e.g., `Constitutional Bodies`, `Graph Theory`, `Biochemistry`)
-  - **Custom Category Tags**
-- Rendered as neat, 1-tap horizontal suggestion chips directly above the corresponding input fields:
-  - Tapping a chip immediately sets the value without requiring keystrokes.
-  - New submissions automatically append/prioritize the tag in the suggestion cache.
-
-### D. Unified Domain & Semantic Color System
-To foster visual familiarity and brand stickiness across all views:
-- **Tech & Software Engineering**: Sky Blue (`#0284C7` / `#0369A1`)
-- **Civil Services & Govt**: Royal Indigo (`#4F46E5` / `#4338CA`)
-- **Medical & Healthcare**: Crimson Rose (`#E11D48` / `#BE123C`)
-- **Engineering & Physical Sciences**: Violet Purple (`#8B5CF6` / `#7C3AED`)
-- **Business & Quantitative Aptitude**: Warm Amber (`#EA580C` / `#C2410C`)
-- **Solved Status Accents**:
-  - Unattempted: Soft Blue (`#3B82F6`)
-  - Correct: Vibrant Emerald (`#059669`)
-  - Incorrect: Muted Coral Rose (`#E11D48`)
+3. **IMPERIUM** *(Imperium — 'Command of Knowledge')*
+   - **Etymology**: Latin *imperium* (supreme mandate, sovereign discipline).
+   - **Taglines**:
+     - *Primary*: "Mastery, Merit, Service"
+     - *Alternative*: "Where Rankers Are Forged"
+   - **Archetype**: The Sovereign
+   - **Visual Crest Symbol**: Imperial eagle shield with celestial compass.
+   - **Atmosphere**: Deep Midnight Obsidian with 24k Gold accents.
 
 ---
 
-## 2. Technical Implementation Plan
+### Category B: Summit, Zenith & Elite Rank
+Evokes top percentiles, pinnacle ranks (AIR 1), rigor, and institutional superiority.
 
-### Step 1: State & Filter Management in `MCQContext.tsx`
-- Add new filter state variables:
-  - `solvedStatusFilter: 'all' | 'unsolved' | 'correct' | 'incorrect'`
-  - `activeExamTargetFilter: string` ('all' or specific target)
-  - `activeSubtopicFilter: string` ('all' or specific subtopic)
-- Add suggestion history state and persistence:
-  - `recentExamTargets: string[]`
-  - `recentSubtopics: string[]`
-  - `recordCreatorUsage(examTarget: string, subTopic: string, stream: ExamStream): void`
-- Update filter calculation for `filteredMCQs` in context to evaluate:
-  - Stream & Difficulty filters
-  - `solvedStatusFilter` (comparing `userVotes[m.id]` against `m.correctOptionId`)
-  - `activeExamTargetFilter`
-  - `activeSubtopicFilter`
-  - Full-text search and collection filters
+4. **APEX** *(Apex — 'The Pinnacle of Achievement')*
+   - **Etymology**: Latin *apex* (the highest point, summit of the crown).
+   - **Taglines**:
+     - *Primary*: "The National Benchmark for Civil Services"
+     - *Alternative*: "Forge Your Rank"
+   - **Archetype**: The Hero / The Pinnacle
+   - **Visual Crest Symbol**: Geometric mountain summit with crowning polar star.
+   - **Atmosphere**: Regal Emerald & Platinum Gold.
 
-### Step 2: Build `FilterBar.tsx` Component
-- Create reusable component supporting both **Modern Study Desk** (`MainFeed.tsx`) and **Telegram Web View** (`TelegramView.tsx`).
-- Implements:
-  - Multi-row horizontal segmented controls.
-  - Active color dot indicators matching the domain palette.
-  - Counter badges for each option.
-  - Smooth horizontal scrolling for smaller screens (`scrollbar-none`).
-  - Active filter summary and "Reset all" badge.
+5. **ZENITH** *(Zenith — 'The Highest Celestial Arc')*
+   - **Etymology**: Arabic/Old French *cenith* (highest astronomical point directly above the observer).
+   - **Taglines**:
+     - *Primary*: "Precision Prep for National Ranks"
+     - *Alternative*: "Aim for the Top"
+   - **Archetype**: The Visionary
+   - **Visual Crest Symbol**: Astrolabe and celestial compass star.
+   - **Atmosphere**: Sapphire Cobalt and Diamond Silver.
 
-### Step 3: Upgrade `CreateMCQModal.tsx` with Pre-Filter Sync & Suggestion Chips
-- Receive current feed filters as initial defaults when opening in new question mode.
-- Render 1-tap suggestion chips container above the Exam Target and Sub-Topic inputs.
-- Styled with clean domain color badges and subtle hover effects.
-- On modal submit, trigger `recordCreatorUsage` to immediately update suggestion chips for future creations.
+6. **STRATA** *(Strata — 'The Highest Echelon')*
+   - **Etymology**: Latin *stratum* (elevated tier, foundation of pillars).
+   - **Taglines**:
+     - *Primary*: "Ascend to the Elite Tier"
+     - *Alternative*: "Institutional Excellence"
+   - **Archetype**: The Architect of Minds
+   - **Visual Crest Symbol**: Three stepped classical portico pillars with burning torch.
+   - **Atmosphere**: Slate Charcoal, Warm Bronze, Ivory.
 
-### Step 4: Verification & Consistency Check
-- Test filtering across all streams, exam targets, and solved statuses.
-- Verify that creating a question in a category populates suggestions on the next modal open.
-- Verify Telegram View and Desk View both reflect the active filters correctly.
-- Run `compile_applet` and `lint_applet` to guarantee type safety.
+---
+
+### Category C: Classical Heritage & Intellectual Intellect
+Evokes profound scholarship, unshakeable discipline, and civil service statesmanship.
+
+7. **CHANAKYA** *(Chanakya — 'Master of Statecraft and Arthashastra')*
+   - **Etymology**: Revered ancient master of political science, strategic governance, and national administration.
+   - **Taglines**:
+     - *Primary*: "School of Statecraft & Civil Services"
+     - *Alternative*: "Wisdom in Governance"
+   - **Archetype**: The Master Strategist
+   - **Visual Crest Symbol**: Ashoka Chakra flanked by scroll of treaties and eternal flame (*Deepak*).
+   - **Atmosphere**: Royal Crimson, Sandstone Ochre, Burnished Gold.
+
+8. **VIDHATA** *(Vidhata — 'The Architect of Destiny')*
+   - **Etymology**: Sanskrit *Vidhātā* (the creator of order, architect of one's destiny).
+   - **Taglines**:
+     - *Primary*: "Destined for Public Service"
+     - *Alternative*: "Shaping Tomorrow's Administrators"
+   - **Archetype**: The Magician / The Creator
+   - **Visual Crest Symbol**: Rising sun behind open grantha manuscript.
+   - **Atmosphere**: Saffron Amber, Warm Bronze, Rich Navy.
+
+9. **PARIKSHIT** *(Parikshit — 'The Tested Leader & Sovereign')*
+   - **Etymology**: Ancient Sanskrit (one who has been examined and proven worthy of leadership).
+   - **Taglines**:
+     - *Primary*: "Tested by Rigor, Chosen for Merit"
+     - *Alternative*: "The Examination Authority"
+   - **Archetype**: The Tested Sovereign
+   - **Visual Crest Symbol**: Shield of endurance with intertwined laurels.
+   - **Atmosphere**: Deep Forest Jade and Royal Gold.
+
+---
+
+### Category D: Modern Elite & High-Octane Institutional Single-Words
+
+10. **VERITAS** *(Veritas — 'Truth & Intellectual Integrity')*
+    - **Taglines**: "Where Diligence Meets Distinction" | "Truth in Merit"
+11. **CITADEL** *(Citadel — 'The Fortress of Rankers')*
+    - **Taglines**: "Fortress of Competitive Excellence" | "Unshakable Foundations"
+12. **SOVEREIGN** *(Sovereign — 'The Realm of Civil Leaders')*
+    - **Taglines**: "Educating the Nation's Custodians" | "Distinction in Public Life"
+
+---
+
+## 2. Comparison Matrix
+
+| Brand Name | Tone | Target Feel | Memorability | Top Recommended Tagline |
+|---|---|---|---|---|
+| **VALIANT** | Authoritative & Noble | National, universal civil services | ★★★★★ | "Excellence in Public Governance" |
+| **PRAETOR** | Administrative & Elite | High-office civil services & PSC | ★★★★★ | "Leadership Through Merit" |
+| **APEX** | Clean, Modern & Top-Rank | Pan-India competitive exams | ★★★★★ | "The National Benchmark for Civil Services" |
+| **CHANAKYA** | Heritage & Statecraft | UPSC CSE, IFS, IPS, State PSC | ★★★★★ | "School of Statecraft & Civil Services" |
+| **CITADEL** | Stately Fortress | Comprehensive multi-exam defense/civil | ★★★★☆ | "Fortress of Competitive Excellence" |
+| **ZENITH** | Astute, Precision-first | Multi-stream technical & civil | ★★★★☆ | "Precision Prep for National Ranks" |
+
+---
+
+## 3. Recommended Platform Implementation
+
+Once you choose your preferred name (or shortlist):
+1. **Academy Customizer Quick-Select**: Add a 1-click **"Brand Inspiration & Quick Fill"** selector into the **Academy Onboarding Modal** and **Banner Theme Editor**, allowing directors to preview and apply any of these elite brand identities (Name + Motto/Tagline + Crest + Palette) in a single click.
+2. **Dynamic Cross-Platform Synchronization**:
+   - Academy Top Banner and Header Badges
+   - Mock Test Papers watermark & answer key headers
+   - Hall Ticket generation for enrolled aspirants
+   - Official Circulars and Notice Board letterhead
+   - Student Performance Report Cards

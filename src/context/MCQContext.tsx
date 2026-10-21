@@ -30,16 +30,44 @@ import {
   StudentPerformance,
   BatchInfo,
   CollectionCategory,
-  AppThemeLayout
+  AppThemeLayout,
+  SolvedStatusFilter,
+  CreatorHistory,
+  MainCategory,
+  StoredPDFDocument,
+  SyllabusSubject,
+  StudySessionLog,
+  AnnouncementNotice,
+  AcademyBannerThemeId,
+  AcademyCrestId,
+  AcademyCalendarEvent,
+  FacultyMember,
+  AcademyBroadcastNotice
 } from '../types';
 import { SEED_MCQS, SEED_COMMENTS } from '../data/seedMCQs';
 import { generateSeedActivity } from '../data/seedActivity';
-import { 
-  SEED_ACADEMY_PROFILE, 
-  SEED_MOCK_TESTS, 
-  SEED_BATCHES, 
-  SEED_STUDENTS 
-} from '../data/seedAcademy';
+const DEFAULT_ACADEMY_PROFILE: AcademyProfile = {
+  id: 'global-network',
+  name: 'Global Study Network',
+  tagline: 'For The Students By The Students',
+  code: 'GSN',
+  logoColor: 'bg-blue-600',
+  established: '2026',
+  verifiedInstitute: true,
+  enrolledStudentsCount: 0,
+  totalTestsPublished: 0,
+  avgCohortAccuracy: 100,
+  bannerTheme: 'emerald-prestige',
+  crestIcon: 'shield',
+  faculties: [],
+  contactEmail: 'contact@mcqcentral.org',
+  targetTracks: ['tech'],
+};
+import {
+  SEED_SYLLABUS_SUBJECTS,
+  SEED_STORED_PDFS,
+  SEED_ANNOUNCEMENTS
+} from '../data/seedAspirant';
 
 export interface CreateMCQInput {
   stream: ExamStream;
@@ -240,6 +268,7 @@ interface MCQContextType {
   toggleRepost: (mcqId: string) => void;
   addComment: (mcqId: string, text: string) => void;
   createMCQ: (input: CreateMCQInput) => void;
+  createBulkMCQs: (inputs: CreateMCQInput[]) => number;
   updateMCQ: (mcqId: string, input: CreateMCQInput) => Promise<boolean>;
   deleteMCQ: (mcqId: string) => Promise<boolean>;
   updateUserProfile: (data: Partial<UserProfileData>) => void;
@@ -264,6 +293,89 @@ interface MCQContextType {
   setTelegramWallpaper: (wallpaper: string) => void;
   isSettingsModalOpen: boolean;
   setIsSettingsModalOpen: (open: boolean) => void;
+  // Multi-Dimensional Filter System
+  solvedStatusFilter: SolvedStatusFilter;
+  setSolvedStatusFilter: (status: SolvedStatusFilter) => void;
+  activeExamTargetFilter: string;
+  setActiveExamTargetFilter: (target: string) => void;
+  activeSubtopicFilter: string;
+  setActiveSubtopicFilter: (subtopic: string) => void;
+  clearAllFilters: () => void;
+  hasActiveFilters: boolean;
+  // Creator Memory Store
+  creatorHistory: CreatorHistory;
+  recordCreatorUsage: (examTarget: string, subTopic: string, stream?: ExamStream) => void;
+  // Category Triad Switcher: Aspirant - MCQ Central - Academy
+  mainCategory: MainCategory;
+  setMainCategory: (category: MainCategory) => void;
+  // Aspirant Study & PDF Vault
+  storedPDFs: StoredPDFDocument[];
+  addStoredPDF: (pdf: Omit<StoredPDFDocument, 'id' | 'uploadDate'>) => void;
+  deleteStoredPDF: (id: string) => void;
+  updateStoredPDFNotes: (id: string, notes: string) => void;
+  syllabusSubjects: SyllabusSubject[];
+  toggleSyllabusTopic: (subjectId: string, topicId: string) => void;
+  studyLogs: StudySessionLog[];
+  addStudyLog: (minutes: number, subject: string, notes?: string) => void;
+  dailyTargetMinutes: number;
+  setDailyTargetMinutes: (mins: number) => void;
+  // Supreme Leader Managing Suite
+  isSupremeLeaderUnlocked: boolean;
+  unlockSupremeLeader: (code: string) => boolean;
+  lockSupremeLeader: () => void;
+  deleteMCQAdmin: (id: string) => void;
+  toggleVerifyMCQ: (id: string) => void;
+  announcements: AnnouncementNotice[];
+  addAnnouncement: (notice: Omit<AnnouncementNotice, 'id' | 'date'>) => void;
+  deleteAnnouncement: (id: string) => void;
+  // Academy Onboarding & Banner Suite
+  hasCreatedAcademy: boolean;
+  setHasCreatedAcademy: (val: boolean) => void;
+  isAcademyOnboardingOpen: boolean;
+  openAcademyOnboarding: () => void;
+  closeAcademyOnboarding: () => void;
+  createNewAcademy: (data: {
+    name: string;
+    tagline: string;
+    code: string;
+    bannerTheme?: AcademyBannerThemeId;
+    crestIcon?: AcademyCrestId;
+    targetTracks?: ExamStream[];
+  }) => void;
+  updateAcademyBannerTheme: (themeId: AcademyBannerThemeId, crestId?: AcademyCrestId) => void;
+  // Academy Management Suite (Calendar, Faculty, Notices, Admissions)
+  calendarEvents: AcademyCalendarEvent[];
+  addCalendarEvent: (event: Omit<AcademyCalendarEvent, 'id'>) => void;
+  deleteCalendarEvent: (id: string) => void;
+  updateCalendarEventStatus: (id: string, status: AcademyCalendarEvent['status']) => void;
+  facultyMembers: FacultyMember[];
+  addFacultyMember: (faculty: Omit<FacultyMember, 'id'>) => void;
+  updateFacultyMember: (id: string, data: Partial<FacultyMember>) => void;
+  deleteFacultyMember: (id: string) => void;
+  academyNotices: AcademyBroadcastNotice[];
+  publishAcademyNotice: (notice: Omit<AcademyBroadcastNotice, 'id' | 'date'>) => void;
+  deleteAcademyNotice: (id: string) => void;
+  togglePinNotice: (id: string) => void;
+  updateStudentStatus: (id: string, status: StudentPerformance['status']) => void;
+  transferStudentBatch: (id: string, newBatchName: string) => void;
+  // Topic & Field Interest Feed System
+  interestedTopics: string[];
+  setInterestedTopics: (topics: string[]) => void;
+  toggleInterestedTopic: (topic: string) => void;
+  customTopics: string[];
+  addCustomTopic: (topicName: string, autoSelect?: boolean) => boolean;
+  removeCustomTopic: (topicName: string) => void;
+  allAvailableTopics: { name: string; count: number; isCustom: boolean; category: string }[];
+  feedPreferenceMode: 'interests' | 'all';
+  setFeedPreferenceMode: (mode: 'interests' | 'all') => void;
+  doesMCQMatchInterests: (post: MCQPost) => boolean;
+  hasCompletedTopicOnboarding: boolean;
+  completeTopicOnboarding: (selectedTopics: string[], mode: 'interests' | 'all') => void;
+  isTopicOnboardingOpen: boolean;
+  setIsTopicOnboardingOpen: (open: boolean) => void;
+  settingsActiveTab: 'interests' | 'display';
+  setSettingsActiveTab: (tab: 'interests' | 'display') => void;
+  openSettingsWithTab: (tab: 'interests' | 'display') => void;
 }
 
 // Auto-cleanup legacy demo data from localStorage on first run of production release
@@ -308,6 +420,58 @@ const STORAGE_KEYS = {
   COLLECTIONS: 'mcq_central_collections_prod_v1',
   THEME_LAYOUT: 'mcq_central_theme_layout_v1',
   TELEGRAM_WALLPAPER: 'mcq_central_telegram_wallpaper_v1',
+  CREATOR_HISTORY: 'mcq_creator_history_v1',
+  MAIN_CATEGORY: 'mcq_central_main_category_v1',
+  STORED_PDFS: 'mcq_aspirant_stored_pdfs_v1',
+  SYLLABUS_SUBJECTS: 'mcq_aspirant_syllabus_v1',
+  STUDY_LOGS: 'mcq_aspirant_study_logs_v1',
+  DAILY_TARGET_MINUTES: 'mcq_aspirant_daily_target_v1',
+  SUPREME_LEADER_UNLOCKED: 'mcq_supreme_leader_unlocked_v1',
+  ANNOUNCEMENTS: 'mcq_supreme_announcements_v1',
+  HAS_CREATED_ACADEMY: 'mcq_has_created_academy_v1',
+  ACADEMY_CALENDAR: 'mcq_academy_calendar_v1',
+  ACADEMY_FACULTY: 'mcq_academy_faculty_v1',
+  ACADEMY_NOTICES: 'mcq_academy_notices_v1',
+  ACADEMY_STUDENTS: 'mcq_academy_students_v1',
+  INTERESTED_TOPICS: 'mcq_user_interested_topics_v1',
+  CUSTOM_TOPICS: 'mcq_user_custom_topics_v1',
+  FEED_PREFERENCE_MODE: 'mcq_user_feed_pref_mode_v1',
+  HAS_COMPLETED_TOPIC_ONBOARDING: 'mcq_has_completed_topic_onboarding_v1',
+};
+
+export const PRE_CREATED_TOPICS: { name: string; category: string; stream: ExamStream }[] = [
+  { name: 'Machine Learning & Transformer Architecture', category: 'Computer Science & AI', stream: 'tech' },
+  { name: 'Data Structures & Algorithms', category: 'Computer Science & AI', stream: 'tech' },
+  { name: 'Operating Systems & Computer Networks', category: 'Computer Science & AI', stream: 'tech' },
+  { name: 'Probability & The Monty Hall Problem', category: 'Mathematics & Logic', stream: 'tech' },
+  { name: 'Ancient World Civilizations & Epigraphy', category: 'History & Governance', stream: 'govt' },
+  { name: 'Polity, Constitution & Governance', category: 'History & Governance', stream: 'govt' },
+  { name: 'Molecular Biology & CRISPR Gene Editing', category: 'Medicine & Life Sciences', stream: 'medical' },
+  { name: 'Clinical Pharmacology & Physiology', category: 'Medicine & Life Sciences', stream: 'medical' },
+  { name: 'General Relativity & Gravitational Physics', category: 'Physics & Engineering', stream: 'engineering' },
+  { name: 'Strategic Game Theory & Nash Equilibria', category: 'Economics & Business', stream: 'business' },
+];
+
+export const DEFAULT_CREATOR_HISTORY: CreatorHistory = {
+  examTargets: [
+    'Computer Science & AI',
+    'World History & Governance',
+    'Medicine & Biology',
+    'Physics & Engineering',
+    'Economics & Strategy',
+    'Mathematics & Logic',
+  ],
+  subtopics: [
+    'Machine Learning & Transformer Architecture',
+    'Data Structures & Algorithms',
+    'Operating Systems & Computer Networks',
+    'Probability & The Monty Hall Problem',
+    'Ancient World Civilizations & Epigraphy',
+    'Polity, Constitution & Governance',
+    'Molecular Biology & CRISPR Gene Editing',
+    'General Relativity & Gravitational Physics',
+    'Strategic Game Theory & Nash Equilibria',
+  ],
 };
 
 export const DEFAULT_COLLECTIONS: CollectionCategory[] = [
@@ -374,15 +538,10 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [appMode, setAppModeState] = useState<AppMode>('aspirant');
 
   const setAppMode = (mode: AppMode) => {
-    // Academy feature is locked in development stage
-    if (mode === 'academy') {
-      console.warn('Academy Enterprise Console is currently locked in development.');
-      setAppModeState('aspirant');
-      localStorage.setItem(STORAGE_KEYS.APP_MODE, 'aspirant');
-      return;
-    }
     setAppModeState(mode);
-    localStorage.setItem(STORAGE_KEYS.APP_MODE, mode);
+    try {
+      localStorage.setItem(STORAGE_KEYS.APP_MODE, mode);
+    } catch {}
   };
 
   // Academy Profile & Console State
@@ -393,7 +552,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       // fallback
     }
-    return SEED_ACADEMY_PROFILE;
+    return DEFAULT_ACADEMY_PROFILE;
   });
 
   const [mockTests, setMockTests] = useState<MockTestSeries[]>(() => {
@@ -403,7 +562,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       // fallback
     }
-    return SEED_MOCK_TESTS;
+    return [];
   });
 
   const [batches, setBatches] = useState<BatchInfo[]>(() => {
@@ -413,12 +572,40 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       // fallback
     }
-    return SEED_BATCHES;
+    return [];
   });
 
-  const [students] = useState<StudentPerformance[]>(SEED_STUDENTS);
+  const [students, setStudents] = useState<StudentPerformance[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.ACADEMY_STUDENTS);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [];
+  });
 
-  // Firebase Auth State & Cloud Sync
+  const [calendarEvents, setCalendarEvents] = useState<AcademyCalendarEvent[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.ACADEMY_CALENDAR);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [];
+  });
+
+  const [facultyMembers, setFacultyMembers] = useState<FacultyMember[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.ACADEMY_FACULTY);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [];
+  });
+
+  const [academyNotices, setAcademyNotices] = useState<AcademyBroadcastNotice[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.ACADEMY_NOTICES);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [];
+  });
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(true);
 
@@ -671,6 +858,247 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
+  const [settingsActiveTab, setSettingsActiveTab] = useState<'interests' | 'display'>('interests');
+
+  const openSettingsWithTab = (tab: 'interests' | 'display') => {
+    setSettingsActiveTab(tab);
+    setIsSettingsModalOpen(true);
+  };
+
+  // Topic & Field Interest Feed State
+  const [interestedTopics, setInterestedTopicsState] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.INTERESTED_TOPICS);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  const setInterestedTopics = (topics: string[]) => {
+    setInterestedTopicsState(topics);
+    try {
+      localStorage.setItem(STORAGE_KEYS.INTERESTED_TOPICS, JSON.stringify(topics));
+    } catch {}
+  };
+
+  const toggleInterestedTopic = (topic: string) => {
+    const trimmed = topic.trim();
+    if (!trimmed) return;
+    setInterestedTopicsState((prev) => {
+      const exists = prev.some((t) => t.toLowerCase() === trimmed.toLowerCase());
+      const updated = exists
+        ? prev.filter((t) => t.toLowerCase() !== trimmed.toLowerCase())
+        : [...prev, trimmed];
+      try {
+        localStorage.setItem(STORAGE_KEYS.INTERESTED_TOPICS, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+  };
+
+  const [customTopics, setCustomTopicsState] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.CUSTOM_TOPICS);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  const [feedPreferenceMode, setFeedPreferenceModeState] = useState<'interests' | 'all'>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.FEED_PREFERENCE_MODE);
+      if (saved === 'interests' || saved === 'all') return saved;
+    } catch {}
+    return 'all';
+  });
+
+  const setFeedPreferenceMode = (mode: 'interests' | 'all') => {
+    setFeedPreferenceModeState(mode);
+    try {
+      localStorage.setItem(STORAGE_KEYS.FEED_PREFERENCE_MODE, mode);
+    } catch {}
+  };
+
+  const [hasCompletedTopicOnboarding, setHasCompletedTopicOnboarding] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.HAS_COMPLETED_TOPIC_ONBOARDING);
+      return saved === 'true';
+    } catch {}
+    return false;
+  });
+
+  const [isTopicOnboardingOpen, setIsTopicOnboardingOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.HAS_COMPLETED_TOPIC_ONBOARDING);
+      return saved !== 'true';
+    } catch {}
+    return true;
+  });
+
+  const addCustomTopic = (topicName: string, autoSelect: boolean = true): boolean => {
+    const trimmed = topicName.trim();
+    if (!trimmed) return false;
+
+    setCustomTopicsState((prev) => {
+      const exists = prev.some((t) => t.toLowerCase() === trimmed.toLowerCase());
+      const updated = exists ? prev : [trimmed, ...prev];
+      try {
+        localStorage.setItem(STORAGE_KEYS.CUSTOM_TOPICS, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+
+    if (autoSelect) {
+      setInterestedTopicsState((prev) => {
+        const exists = prev.some((t) => t.toLowerCase() === trimmed.toLowerCase());
+        const updated = exists ? prev : [...prev, trimmed];
+        try {
+          localStorage.setItem(STORAGE_KEYS.INTERESTED_TOPICS, JSON.stringify(updated));
+        } catch {}
+        return updated;
+      });
+    }
+
+    // Also record in creatorHistory so it appears in CreateMCQModal topic chips
+    setCreatorHistory((prev) => {
+      const newTopics = [
+        trimmed,
+        ...prev.subtopics.filter((t) => t.toLowerCase() !== trimmed.toLowerCase()),
+      ].slice(0, 20);
+      const updated = { ...prev, subtopics: newTopics };
+      try {
+        localStorage.setItem(STORAGE_KEYS.CREATOR_HISTORY, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+
+    return true;
+  };
+
+  const removeCustomTopic = (topicName: string) => {
+    const trimmed = topicName.trim().toLowerCase();
+    setCustomTopicsState((prev) => {
+      const updated = prev.filter((t) => t.toLowerCase() !== trimmed);
+      try {
+        localStorage.setItem(STORAGE_KEYS.CUSTOM_TOPICS, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+    setInterestedTopicsState((prev) => {
+      const updated = prev.filter((t) => t.toLowerCase() !== trimmed);
+      try {
+        localStorage.setItem(STORAGE_KEYS.INTERESTED_TOPICS, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+  };
+
+  const completeTopicOnboarding = (selectedTopics: string[], mode: 'interests' | 'all') => {
+    setInterestedTopics(selectedTopics);
+    setFeedPreferenceMode(selectedTopics.length > 0 ? mode : 'all');
+    setHasCompletedTopicOnboarding(true);
+    setIsTopicOnboardingOpen(false);
+    try {
+      localStorage.setItem(STORAGE_KEYS.HAS_COMPLETED_TOPIC_ONBOARDING, 'true');
+    } catch {}
+  };
+
+  const doesMCQMatchInterests = React.useCallback(
+    (post: MCQPost): boolean => {
+      if (!interestedTopics || interestedTopics.length === 0) return true;
+      const postSub = (post.subTopic || '').toLowerCase();
+      const postTarget = (post.examTarget || '').toLowerCase();
+      const postQ = (post.questionText || '').toLowerCase();
+
+      return interestedTopics.some((interest) => {
+        const q = interest.trim().toLowerCase();
+        if (!q) return false;
+        if (postSub === q || postSub.includes(q) || q.includes(postSub)) return true;
+        if (postTarget === q || postTarget.includes(q)) return true;
+        if (postQ.includes(q)) return true;
+        // Also check significant keywords (length >= 4) if user selected a multi-word topic
+        const words = q.split(/[\s,&/-]+/).filter((w) => w.length >= 4 && !['with', 'from', 'that', 'this', 'general', 'world'].includes(w));
+        if (words.length > 0 && words.some((w) => postSub.includes(w) || postTarget.includes(w))) {
+          return true;
+        }
+        return false;
+      });
+    },
+    [interestedTopics]
+  );
+
+  const allAvailableTopics = React.useMemo(() => {
+    const map = new Map<string, { name: string; count: number; isCustom: boolean; category: string }>();
+
+    // 1. Pre-created topics
+    PRE_CREATED_TOPICS.forEach((pt) => {
+      map.set(pt.name.toLowerCase(), {
+        name: pt.name,
+        count: 0,
+        isCustom: false,
+        category: pt.category,
+      });
+    });
+
+    // 2. Custom user-created topics
+    customTopics.forEach((ct) => {
+      const key = ct.trim().toLowerCase();
+      if (!key) return;
+      const existing = map.get(key);
+      if (existing) {
+        existing.isCustom = true;
+      } else {
+        map.set(key, {
+          name: ct.trim(),
+          count: 0,
+          isCustom: true,
+          category: 'My Custom Topics',
+        });
+      }
+    });
+
+    // 3. Dynamic topics from live MCQs
+    mcqs.forEach((m) => {
+      const tName = (m.subTopic || 'General Knowledge').trim();
+      const key = tName.toLowerCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, {
+          name: tName,
+          count: 1,
+          isCustom: false,
+          category: m.examTarget || 'Community Topics',
+        });
+      }
+    });
+
+    // Also count keyword matches for custom topics that don't have an exact subTopic match yet
+    map.forEach((item) => {
+      if (item.count === 0) {
+        const q = item.name.toLowerCase();
+        const matchCount = mcqs.filter((m) => {
+          const sub = (m.subTopic || '').toLowerCase();
+          const text = (m.questionText || '').toLowerCase();
+          return sub.includes(q) || text.includes(q);
+        }).length;
+        item.count = matchCount;
+      }
+    });
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.isCustom !== b.isCustom) return a.isCustom ? -1 : 1;
+      if (b.count !== a.count) return b.count - a.count;
+      return a.name.localeCompare(b.name);
+    });
+  }, [mcqs, customTopics]);
 
   const [bookmarks, setBookmarks] = useState<string[]>(() => {
     try {
@@ -727,6 +1155,358 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentDifficulty, setCurrentDifficulty] = useState<'all' | DifficultyLevel>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [currentView, setCurrentView] = useState<ViewTab>('feed');
+
+  // Multi-Dimensional Filter States
+  const [solvedStatusFilter, setSolvedStatusFilter] = useState<SolvedStatusFilter>('all');
+  const [activeExamTargetFilter, setActiveExamTargetFilter] = useState<string>('all');
+  const [activeSubtopicFilter, setActiveSubtopicFilter] = useState<string>('all');
+
+  // Creator History Memory Store (localStorage persistence)
+  const [creatorHistory, setCreatorHistory] = useState<CreatorHistory>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.CREATOR_HISTORY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed?.examTargets) && Array.isArray(parsed?.subtopics)) {
+          return parsed;
+        }
+      }
+    } catch {
+      // fallback
+    }
+    return DEFAULT_CREATOR_HISTORY;
+  });
+
+  const recordCreatorUsage = (examTarget: string, subTopic: string, stream?: ExamStream) => {
+    const trimmedTarget = (examTarget || '').trim();
+    const trimmedTopic = (subTopic || '').trim();
+    if (!trimmedTarget && !trimmedTopic) return;
+
+    setCreatorHistory((prev) => {
+      let newTargets = [...prev.examTargets];
+      if (trimmedTarget) {
+        newTargets = [
+          trimmedTarget,
+          ...newTargets.filter((t) => t.toLowerCase() !== trimmedTarget.toLowerCase()),
+        ].slice(0, 10);
+      }
+
+      let newTopics = [...prev.subtopics];
+      if (trimmedTopic) {
+        newTopics = [
+          trimmedTopic,
+          ...newTopics.filter((t) => t.toLowerCase() !== trimmedTopic.toLowerCase()),
+        ].slice(0, 15);
+      }
+
+      const updated = { examTargets: newTargets, subtopics: newTopics };
+      try {
+        localStorage.setItem(STORAGE_KEYS.CREATOR_HISTORY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+  };
+
+  const clearAllFilters = () => {
+    setCurrentStream('all');
+    setCurrentDifficulty('all');
+    setSolvedStatusFilter('all');
+    setActiveExamTargetFilter('all');
+    setActiveSubtopicFilter('all');
+    setSearchQuery('');
+  };
+
+  const hasActiveFilters = 
+    currentStream !== 'all' ||
+    currentDifficulty !== 'all' ||
+    solvedStatusFilter !== 'all' ||
+    activeExamTargetFilter !== 'all' ||
+    activeSubtopicFilter !== 'all' ||
+    Boolean(searchQuery.trim());
+
+  // Academy Onboarding & Status
+  const [hasCreatedAcademy, setHasCreatedAcademyState] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.HAS_CREATED_ACADEMY);
+      if (saved !== null) return saved === 'true';
+    } catch {}
+    return false;
+  });
+
+  const [isAcademyOnboardingOpen, setIsAcademyOnboardingOpen] = useState<boolean>(false);
+
+  const openAcademyOnboarding = () => setIsAcademyOnboardingOpen(true);
+  const closeAcademyOnboarding = () => setIsAcademyOnboardingOpen(false);
+
+  const setHasCreatedAcademy = (val: boolean) => {
+    setHasCreatedAcademyState(val);
+    try {
+      localStorage.setItem(STORAGE_KEYS.HAS_CREATED_ACADEMY, String(val));
+    } catch {}
+  };
+
+  const createNewAcademy = (data: {
+    name: string;
+    tagline: string;
+    code: string;
+    bannerTheme?: AcademyBannerThemeId;
+    crestIcon?: AcademyCrestId;
+    targetTracks?: ExamStream[];
+  }) => {
+    setAcademyProfile((prev) => ({
+      ...prev,
+      name: data.name.trim() || prev.name,
+      tagline: data.tagline.trim() || prev.tagline,
+      code: data.code.trim().toUpperCase() || prev.code,
+      bannerTheme: data.bannerTheme || 'emerald-prestige',
+      crestIcon: data.crestIcon || 'laurel',
+      targetTracks: data.targetTracks || prev.targetTracks,
+    }));
+    setHasCreatedAcademy(true);
+    setMainCategoryState('academy');
+    setAppModeState('academy');
+    setCurrentView('academy-insights');
+    setIsAcademyOnboardingOpen(false);
+    try {
+      localStorage.setItem(STORAGE_KEYS.MAIN_CATEGORY, 'academy');
+      localStorage.setItem(STORAGE_KEYS.APP_MODE, 'academy');
+    } catch {}
+  };
+
+  const updateAcademyBannerTheme = (themeId: AcademyBannerThemeId, crestId?: AcademyCrestId) => {
+    setAcademyProfile((prev) => ({
+      ...prev,
+      bannerTheme: themeId,
+      ...(crestId ? { crestIcon: crestId } : {}),
+    }));
+  };
+
+  // Category Triad: Aspirant - MCQ Central - Academy
+  const [mainCategory, setMainCategoryState] = useState<MainCategory>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.MAIN_CATEGORY);
+      if (saved === 'aspirant' || saved === 'mcq-central' || saved === 'academy') {
+        return saved as MainCategory;
+      }
+    } catch {}
+    return 'mcq-central';
+  });
+
+  const setMainCategory = (category: MainCategory) => {
+    if (category === 'academy') {
+      setMainCategoryState('academy');
+      setAppModeState('academy');
+      setCurrentView('academy-insights');
+      try {
+        localStorage.setItem(STORAGE_KEYS.MAIN_CATEGORY, 'academy');
+        localStorage.setItem(STORAGE_KEYS.APP_MODE, 'academy');
+      } catch {}
+    } else if (category === 'aspirant') {
+      setMainCategoryState('aspirant');
+      setAppModeState('aspirant');
+      if (currentView.startsWith('academy')) {
+        setCurrentView('feed');
+      }
+      try {
+        localStorage.setItem(STORAGE_KEYS.MAIN_CATEGORY, 'aspirant');
+        localStorage.setItem(STORAGE_KEYS.APP_MODE, 'aspirant');
+      } catch {}
+    } else if (category === 'mcq-central') {
+      setMainCategoryState('mcq-central');
+      setAppModeState('aspirant');
+      setCurrentView('feed');
+      try {
+        localStorage.setItem(STORAGE_KEYS.MAIN_CATEGORY, 'mcq-central');
+        localStorage.setItem(STORAGE_KEYS.APP_MODE, 'aspirant');
+      } catch {}
+    }
+  };
+
+  // Aspirant Stored PDFs
+  const [storedPDFs, setStoredPDFs] = useState<StoredPDFDocument[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.STORED_PDFS);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return SEED_STORED_PDFS;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.STORED_PDFS, JSON.stringify(storedPDFs));
+    } catch {}
+  }, [storedPDFs]);
+
+  const addStoredPDF = (pdfInput: Omit<StoredPDFDocument, 'id' | 'uploadDate'>) => {
+    const newDoc: StoredPDFDocument = {
+      ...pdfInput,
+      id: `pdf-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      uploadDate: new Date().toISOString().split('T')[0],
+    };
+    setStoredPDFs((prev) => [newDoc, ...prev]);
+  };
+
+  const deleteStoredPDF = (id: string) => {
+    setStoredPDFs((prev) => prev.filter((doc) => doc.id !== id));
+  };
+
+  const updateStoredPDFNotes = (id: string, notes: string) => {
+    setStoredPDFs((prev) =>
+      prev.map((doc) => (doc.id === id ? { ...doc, notes } : doc))
+    );
+  };
+
+  // Aspirant Syllabus Tracker
+  const [syllabusSubjects, setSyllabusSubjects] = useState<SyllabusSubject[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.SYLLABUS_SUBJECTS);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return SEED_SYLLABUS_SUBJECTS;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.SYLLABUS_SUBJECTS, JSON.stringify(syllabusSubjects));
+    } catch {}
+  }, [syllabusSubjects]);
+
+  const toggleSyllabusTopic = (subjectId: string, topicId: string) => {
+    setSyllabusSubjects((prev) =>
+      prev.map((subj) => {
+        if (subj.id !== subjectId) return subj;
+        return {
+          ...subj,
+          topics: subj.topics.map((t) =>
+            t.id === topicId ? { ...t, completed: !t.completed } : t
+          ),
+        };
+      })
+    );
+  };
+
+  // Aspirant Study Session Logs
+  const [studyLogs, setStudyLogs] = useState<StudySessionLog[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.STUDY_LOGS);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [
+      { id: 'log-1', date: '2026-10-08', minutes: 50, subject: 'Polity & Constitution', notes: 'Completed fundamental rights revision.' },
+      { id: 'log-2', date: '2026-10-09', minutes: 25, subject: 'Algorithms & Data Structures', notes: 'Solved recurrence relations.' },
+    ];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.STUDY_LOGS, JSON.stringify(studyLogs));
+    } catch {}
+  }, [studyLogs]);
+
+  const addStudyLog = (minutes: number, subject: string, notes?: string) => {
+    const newLog: StudySessionLog = {
+      id: `log-${Date.now()}`,
+      date: new Date().toISOString().split('T')[0],
+      minutes,
+      subject,
+      notes,
+    };
+    setStudyLogs((prev) => [newLog, ...prev]);
+  };
+
+  const [dailyTargetMinutes, setDailyTargetMinutesState] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.DAILY_TARGET_MINUTES);
+      if (saved) return Number(saved);
+    } catch {}
+    return 180;
+  });
+
+  const setDailyTargetMinutes = (mins: number) => {
+    setDailyTargetMinutesState(mins);
+    try {
+      localStorage.setItem(STORAGE_KEYS.DAILY_TARGET_MINUTES, String(mins));
+    } catch {}
+  };
+
+  // Supreme Leader Managing Suite
+  const [isSupremeLeaderUnlocked, setIsSupremeLeaderUnlocked] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.SUPREME_LEADER_UNLOCKED);
+      return saved === 'true';
+    } catch {}
+    return false;
+  });
+
+  const unlockSupremeLeader = (code: string): boolean => {
+    const clean = (code || '').trim().toLowerCase();
+    // Accept secret code 1337 or supreme2026 or creator
+    if (clean === '1337' || clean === 'supreme2026' || clean === 'creator' || clean === 'supreme') {
+      setIsSupremeLeaderUnlocked(true);
+      try {
+        localStorage.setItem(STORAGE_KEYS.SUPREME_LEADER_UNLOCKED, 'true');
+      } catch {}
+      return true;
+    }
+    return false;
+  };
+
+  const lockSupremeLeader = () => {
+    setIsSupremeLeaderUnlocked(false);
+    try {
+      localStorage.setItem(STORAGE_KEYS.SUPREME_LEADER_UNLOCKED, 'false');
+    } catch {}
+  };
+
+  const deleteMCQAdmin = (id: string) => {
+    setMcqs((prev) => prev.filter((m) => m.id !== id));
+  };
+
+  const toggleVerifyMCQ = (id: string) => {
+    setMcqs((prev) =>
+      prev.map((m) =>
+        m.id === id
+          ? {
+              ...m,
+              author: {
+                ...m.author,
+                verifiedMentor: !m.author.verifiedMentor,
+              },
+            }
+          : m
+      )
+    );
+  };
+
+  // Platform Announcements
+  const [announcements, setAnnouncements] = useState<AnnouncementNotice[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.ANNOUNCEMENTS);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return SEED_ANNOUNCEMENTS;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(announcements));
+    } catch {}
+  }, [announcements]);
+
+  const addAnnouncement = (notice: Omit<AnnouncementNotice, 'id' | 'date'>) => {
+    const newNotice: AnnouncementNotice = {
+      ...notice,
+      id: `ann-${Date.now()}`,
+      date: new Date().toISOString().split('T')[0],
+    };
+    setAnnouncements((prev) => [newNotice, ...prev]);
+  };
+
+  const deleteAnnouncement = (id: string) => {
+    setAnnouncements((prev) => prev.filter((a) => a.id !== id));
+  };
 
   // Sync to localStorage
   useEffect(() => {
@@ -1173,6 +1953,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setMcqs((prev) => [newPost, ...prev]);
     recordActivity('created');
+    recordCreatorUsage(input.examTarget, input.subTopic, input.stream);
     setCurrentView('feed');
 
     // Sync newly created MCQ directly to Firestore cloud database with sanitized schema
@@ -1188,6 +1969,77 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       console.error('Firestore write error:', err);
     }
+  };
+
+  const createBulkMCQs = (inputs: CreateMCQInput[]): number => {
+    if (!inputs || inputs.length === 0) return 0;
+    const authorUid = auth.currentUser?.uid || currentUser.id;
+    const labels = ['A', 'B', 'C', 'D', 'E', 'F'];
+    const now = Date.now();
+
+    const newPosts: MCQPost[] = inputs.map((input, i) => {
+      const newId = `mcq-${now + i}-${Math.random().toString(36).substring(2, 7)}`;
+      const formattedOptions = input.options.map((opt, idx) => ({
+        id: `opt-${newId}-${idx}`,
+        label: opt.label || labels[idx] || `${idx + 1}`,
+        text: opt.text,
+        votesCount: 0,
+      }));
+      const correctOption = formattedOptions[input.correctOptionIndex] || formattedOptions[0];
+
+      return {
+        id: newId,
+        authorId: authorUid,
+        author: {
+          id: authorUid,
+          name: currentUser.name,
+          handle: currentUser.handle,
+          avatarColor: currentUser.avatarColor,
+          examFocus: currentUser.examFocus,
+          verifiedMentor: false,
+        },
+        stream: input.stream,
+        examTarget: input.examTarget,
+        subTopic: input.subTopic,
+        difficulty: input.difficulty,
+        questionText: input.questionText,
+        codeSnippet: input.codeSnippet?.trim() ? input.codeSnippet.trim() : undefined,
+        options: formattedOptions,
+        correctOptionId: correctOption.id,
+        explanation: input.explanation,
+        stats: {
+          totalAttempts: 0,
+          correctAttempts: 0,
+          likes: 0,
+          reposts: 0,
+          commentsCount: 0,
+        },
+        createdAt: 'Just now',
+        createdAtTimestamp: now + i,
+        userCreated: true,
+      };
+    });
+
+    setMcqs((prev) => [...newPosts, ...prev]);
+    recordActivity('created');
+    if (inputs[0]) {
+      recordCreatorUsage(inputs[0].examTarget, inputs[0].subTopic, inputs[0].stream);
+    }
+    setCurrentView('feed');
+
+    // Sync in background to cloud
+    newPosts.forEach((post) => {
+      try {
+        const sanitized = cleanFirestoreData(post);
+        setDoc(doc(db, 'mcqs', post.id), sanitized).catch((e) =>
+          console.warn('Bulk Firestore save notice:', e)
+        );
+      } catch (err) {
+        console.warn('Firestore bulk sync notice:', err);
+      }
+    });
+
+    return newPosts.length;
   };
 
   // Editing state and modal control
@@ -1244,6 +2096,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await setDoc(doc(db, 'mcqs', mcqId), sanitized, { merge: true });
         console.log('Successfully updated MCQ in cloud:', mcqId);
       }
+      recordCreatorUsage(input.examTarget, input.subTopic, input.stream);
       closeEditModal();
       return true;
     } catch (err) {
@@ -1328,6 +2181,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const createBatch = (data: Omit<BatchInfo, 'id'>) => {
     const newBatch: BatchInfo = {
       ...data,
+      inviteCode: data.inviteCode || `APEX-${data.code.toUpperCase()}`,
       id: `batch-${Date.now()}`,
     };
     setBatches((prev) => [newBatch, ...prev]);
@@ -1344,6 +2198,89 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.BATCHES, JSON.stringify(batches));
   }, [batches]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.ACADEMY_STUDENTS, JSON.stringify(students));
+  }, [students]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.ACADEMY_CALENDAR, JSON.stringify(calendarEvents));
+  }, [calendarEvents]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.ACADEMY_FACULTY, JSON.stringify(facultyMembers));
+  }, [facultyMembers]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.ACADEMY_NOTICES, JSON.stringify(academyNotices));
+  }, [academyNotices]);
+
+  const addCalendarEvent = (event: Omit<AcademyCalendarEvent, 'id'>) => {
+    const newEvent: AcademyCalendarEvent = {
+      ...event,
+      id: `cal-${Date.now()}`,
+    };
+    setCalendarEvents((prev) => [newEvent, ...prev]);
+  };
+
+  const deleteCalendarEvent = (id: string) => {
+    setCalendarEvents((prev) => prev.filter((e) => e.id !== id));
+  };
+
+  const updateCalendarEventStatus = (id: string, status: AcademyCalendarEvent['status']) => {
+    setCalendarEvents((prev) =>
+      prev.map((e) => (e.id === id ? { ...e, status } : e))
+    );
+  };
+
+  const addFacultyMember = (faculty: Omit<FacultyMember, 'id'>) => {
+    const newFac: FacultyMember = {
+      ...faculty,
+      id: `fac-${Date.now()}`,
+    };
+    setFacultyMembers((prev) => [...prev, newFac]);
+  };
+
+  const updateFacultyMember = (id: string, data: Partial<FacultyMember>) => {
+    setFacultyMembers((prev) =>
+      prev.map((f) => (f.id === id ? { ...f, ...data } : f))
+    );
+  };
+
+  const deleteFacultyMember = (id: string) => {
+    setFacultyMembers((prev) => prev.filter((f) => f.id !== id));
+  };
+
+  const publishAcademyNotice = (notice: Omit<AcademyBroadcastNotice, 'id' | 'date'>) => {
+    const newNotice: AcademyBroadcastNotice = {
+      ...notice,
+      id: `not-${Date.now()}`,
+      date: 'Just now',
+    };
+    setAcademyNotices((prev) => [newNotice, ...prev]);
+  };
+
+  const deleteAcademyNotice = (id: string) => {
+    setAcademyNotices((prev) => prev.filter((n) => n.id !== id));
+  };
+
+  const togglePinNotice = (id: string) => {
+    setAcademyNotices((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, isPinned: !n.isPinned } : n))
+    );
+  };
+
+  const updateStudentStatus = (id: string, status: StudentPerformance['status']) => {
+    setStudents((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, status } : s))
+    );
+  };
+
+  const transferStudentBatch = (id: string, newBatchName: string) => {
+    setStudents((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, batchName: newBatchName } : s))
+    );
+  };
 
   const resetAllData = () => {
     localStorage.removeItem(STORAGE_KEYS.MCQS);
@@ -1372,7 +2309,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUserProfile(DEFAULT_PROFILE);
     setActivityHistory({});
     setAppModeState('aspirant');
-    setAcademyProfile(SEED_ACADEMY_PROFILE);
+    setAcademyProfile(DEFAULT_ACADEMY_PROFILE);
     setMockTests([]);
     setBatches([]);
   };
@@ -1424,6 +2361,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleRepost,
         addComment,
         createMCQ,
+        createBulkMCQs,
         updateMCQ,
         deleteMCQ,
         updateUserProfile,
@@ -1448,6 +2386,74 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setTelegramWallpaper,
         isSettingsModalOpen,
         setIsSettingsModalOpen,
+        solvedStatusFilter,
+        setSolvedStatusFilter,
+        activeExamTargetFilter,
+        setActiveExamTargetFilter,
+        activeSubtopicFilter,
+        setActiveSubtopicFilter,
+        clearAllFilters,
+        hasActiveFilters,
+        creatorHistory,
+        recordCreatorUsage,
+        mainCategory,
+        setMainCategory,
+        storedPDFs,
+        addStoredPDF,
+        deleteStoredPDF,
+        updateStoredPDFNotes,
+        syllabusSubjects,
+        toggleSyllabusTopic,
+        studyLogs,
+        addStudyLog,
+        dailyTargetMinutes,
+        setDailyTargetMinutes,
+        isSupremeLeaderUnlocked,
+        unlockSupremeLeader,
+        lockSupremeLeader,
+        deleteMCQAdmin,
+        toggleVerifyMCQ,
+        announcements,
+        addAnnouncement,
+        deleteAnnouncement,
+        hasCreatedAcademy,
+        setHasCreatedAcademy,
+        isAcademyOnboardingOpen,
+        openAcademyOnboarding,
+        closeAcademyOnboarding,
+        createNewAcademy,
+        updateAcademyBannerTheme,
+        calendarEvents,
+        addCalendarEvent,
+        deleteCalendarEvent,
+        updateCalendarEventStatus,
+        facultyMembers,
+        addFacultyMember,
+        updateFacultyMember,
+        deleteFacultyMember,
+        academyNotices,
+        publishAcademyNotice,
+        deleteAcademyNotice,
+        togglePinNotice,
+        updateStudentStatus,
+        transferStudentBatch,
+        interestedTopics,
+        setInterestedTopics,
+        toggleInterestedTopic,
+        customTopics,
+        addCustomTopic,
+        removeCustomTopic,
+        allAvailableTopics,
+        feedPreferenceMode,
+        setFeedPreferenceMode,
+        doesMCQMatchInterests,
+        hasCompletedTopicOnboarding,
+        completeTopicOnboarding,
+        isTopicOnboardingOpen,
+        setIsTopicOnboardingOpen,
+        settingsActiveTab,
+        setSettingsActiveTab,
+        openSettingsWithTab,
       }}
     >
       {children}

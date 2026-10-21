@@ -221,7 +221,7 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
 
       setFloatingNotification({
         id: newId,
-        text: `Created & Saved to ${newCategoryName.trim()}! 🎉`
+        text: `Created & Saved to ${newCategoryName.trim()}!`
       });
       setTimeout(() => setFloatingNotification(null), 3000);
 

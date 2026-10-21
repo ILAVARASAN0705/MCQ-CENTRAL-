@@ -127,6 +127,15 @@ export type AppThemeLayout = 'desk' | 'telegram';
 
 export type AppMode = 'aspirant' | 'academy';
 
+export type AcademyBannerThemeId = 
+  | 'royal-navy' 
+  | 'emerald-prestige' 
+  | 'crimson-apex' 
+  | 'midnight-tech' 
+  | 'amber-scholar';
+
+export type AcademyCrestId = 'shield' | 'column' | 'book' | 'laurel' | 'award';
+
 export interface AcademyProfile {
   id: string;
   name: string;
@@ -138,6 +147,8 @@ export interface AcademyProfile {
   enrolledStudentsCount: number;
   totalTestsPublished: number;
   avgCohortAccuracy: number;
+  bannerTheme?: AcademyBannerThemeId;
+  crestIcon?: AcademyCrestId;
   faculties: {
     name: string;
     specialization: string;
@@ -180,17 +191,120 @@ export interface StudentPerformance {
   streakDays: number;
   weakTopics: string[];
   lastActive: string;
+  rollNumber?: string;
+  status?: 'active' | 'merit-scholar' | 'needs-attention' | 'under-evaluation';
 }
 
 export interface BatchInfo {
   id: string;
   name: string;
   code: string;
+  inviteCode?: string;
   targetExam: string;
   stream: ExamStream;
   studentCount: number;
+  maxCapacity?: number;
   startDate: string;
   facultyLead: string;
   nextScheduledTest: string;
+  status?: 'active' | 'admissions-open' | 'archived';
+}
+
+export interface AcademyCalendarEvent {
+  id: string;
+  title: string;
+  type: 'mock-test' | 'dpp' | 'milestone' | 'faculty-session';
+  date: string; // YYYY-MM-DD
+  time: string;
+  durationMinutes?: number;
+  batchTarget: string;
+  targetExam: string;
+  status: 'upcoming' | 'ongoing' | 'completed';
+  description?: string;
+  location?: string;
+}
+
+export interface FacultyMember {
+  id: string;
+  name: string;
+  title: string;
+  qualification: string;
+  avatarColor: string;
+  subjects: string[];
+  activeBatches: string[];
+  email: string;
+  phone?: string;
+  rating: number;
+  status: 'active' | 'on-leave';
+  testsReviewedCount: number;
+}
+
+export interface AcademyBroadcastNotice {
+  id: string;
+  title: string;
+  content: string;
+  priority: 'urgent' | 'high' | 'normal' | 'info';
+  category: 'circular' | 'syllabus' | 'result' | 'general';
+  targetAudience: 'all' | 'specific-batch' | 'faculty';
+  batchName?: string;
+  date: string;
+  authorName: string;
+  isPinned: boolean;
+}
+
+export type SolvedStatusFilter = 'all' | 'unsolved' | 'correct' | 'incorrect';
+
+export interface CreatorHistory {
+  examTargets: string[];
+  subtopics: string[];
+}
+
+export type MainCategory = 'aspirant' | 'mcq-central' | 'academy';
+
+export interface StoredPDFDocument {
+  id: string;
+  title: string;
+  fileName: string;
+  examTarget: string;
+  subject: string;
+  uploadDate: string;
+  fileSizeBytes: number;
+  sizeFormatted: string;
+  dataUrl?: string; // base64 data url for viewing / downloading
+  pageCount?: number;
+  notes?: string;
+  tags: string[];
+}
+
+export interface SyllabusTopic {
+  id: string;
+  title: string;
+  completed: boolean;
+  highYield?: boolean;
+}
+
+export interface SyllabusSubject {
+  id: string;
+  title: string;
+  examTarget: string;
+  stream: ExamStream;
+  topics: SyllabusTopic[];
+}
+
+export interface StudySessionLog {
+  id: string;
+  date: string;
+  minutes: number;
+  subject: string;
+  notes?: string;
+}
+
+export interface AnnouncementNotice {
+  id: string;
+  title: string;
+  content: string;
+  date: string;
+  active: boolean;
+  priority: 'normal' | 'urgent';
 }
 

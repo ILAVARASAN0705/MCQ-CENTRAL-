@@ -11,13 +11,16 @@ import {
   Bookmark,
   Layers,
   Plus,
-  Target
+  Target,
+  SlidersHorizontal,
+  BookOpen
 } from 'lucide-react';
 import { useMCQ } from '../context/MCQContext';
 import { MCQCard } from './MCQCard';
 import { MCQLogo } from './MCQLogo';
 import { MCQPost } from '../types';
 import { getCategoryIcon } from './SaveToCollectionModal';
+import { FilterBar } from './FilterBar';
 
 interface MainFeedProps {
   onOpenCreateModal: () => void;
@@ -41,6 +44,17 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
     collections,
     activeCollectionId,
     setActiveCollectionId,
+    solvedStatusFilter,
+    activeExamTargetFilter,
+    activeSubtopicFilter,
+    setActiveSubtopicFilter,
+    clearAllFilters,
+    hasActiveFilters,
+    interestedTopics,
+    feedPreferenceMode,
+    setFeedPreferenceMode,
+    doesMCQMatchInterests,
+    openSettingsWithTab,
   } = useMCQ();
 
   const [feedSort, setFeedSort] = useState<'latest' | 'popular' | 'unsolved'>('latest');
@@ -49,9 +63,15 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
   const filteredMCQs = useMemo(() => {
     return mcqs
       .filter((post) => {
-        // Stream filter
-        if (currentStream !== 'all' && post.stream !== currentStream) {
-          return false;
+        // Personalized Topic Interest filter (when viewing main feed and feedPreferenceMode === 'interests')
+        if (
+          currentView === 'feed' &&
+          feedPreferenceMode === 'interests' &&
+          interestedTopics.length > 0
+        ) {
+          if (!doesMCQMatchInterests(post)) {
+            return false;
+          }
         }
 
         // Difficulty filter
@@ -73,6 +93,24 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
         // Feed sort: unsolved
         if (feedSort === 'unsolved' && post.id && userVotes[post.id]) {
           return false;
+        }
+
+        // Solved status diagnostic filter
+        if (solvedStatusFilter !== 'all') {
+          const userChoice = userVotes[post.id];
+          if (solvedStatusFilter === 'unsolved' && userChoice) return false;
+          if (solvedStatusFilter === 'correct' && (!userChoice || userChoice !== post.correctOptionId)) return false;
+          if (solvedStatusFilter === 'incorrect' && (!userChoice || userChoice === post.correctOptionId)) return false;
+        }
+
+        // Exam Target filter
+        if (activeExamTargetFilter !== 'all') {
+          if (post.examTarget !== activeExamTargetFilter) return false;
+        }
+
+        // Subtopic filter
+        if (activeSubtopicFilter !== 'all') {
+          if (post.subTopic !== activeSubtopicFilter) return false;
         }
 
         // Search query
@@ -99,25 +137,41 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
         if (timeB !== timeA) return timeB - timeA;
         return 0;
       });
-  }, [mcqs, currentStream, currentDifficulty, currentView, bookmarks, userVotes, currentUser.id, feedSort, searchQuery, activeCollectionId, collections]);
+  }, [
+    mcqs, 
+    currentStream, 
+    currentDifficulty, 
+    currentView, 
+    bookmarks, 
+    userVotes, 
+    currentUser.id, 
+    feedSort, 
+    searchQuery, 
+    activeCollectionId, 
+    collections,
+    solvedStatusFilter,
+    activeExamTargetFilter,
+    activeSubtopicFilter,
+    feedPreferenceMode,
+    interestedTopics,
+    doesMCQMatchInterests
+  ]);
 
   const streamTitles: Record<string, string> = {
-    all: 'All Aspirant Tracks',
-    tech: 'Tech & Computer Science',
-    govt: 'Civil Services & Public Administration',
-    medical: 'Medical Sciences & Healthcare',
-    engineering: 'Physical & Engineering Sciences',
-    business: 'Business & Quantitative Strategy',
+    all: 'World Knowledge Arena',
+    tech: 'Computing, AI & Software Systems',
+    govt: 'World History, Geopolitics & Governance',
+    medical: 'Medical Sciences, Biology & Physiology',
+    engineering: 'Physics, Astrophysics & Cosmology',
+    business: 'Global Economics, Finance & Strategy',
   };
 
   const activeCollection = collections.find((c) => c.id === activeCollectionId);
   const ActiveIcon = activeCollection ? getCategoryIcon(activeCollection.iconName) : Bookmark;
 
-  const hasActiveFilters = currentStream !== 'all' || currentDifficulty !== 'all' || searchQuery.trim().length > 0 || currentView === 'collection';
-
   return (
     <div className="flex-1 min-w-0 w-full max-w-full space-y-3.5 sm:space-y-4">
-      {/* Telegram Blue Hero Banner (Matching User Reference Image) */}
+      {/* Telegram Blue Hero Banner with Official Slogan */}
       <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-[#2A87E4] via-[#2282DF] to-[#1668B8] text-white p-5 sm:p-7 md:p-8 shadow-md border border-blue-300/30 max-w-full">
         {/* Subtle decorative wireframe arc in the upper right quadrant */}
         <svg
@@ -130,32 +184,36 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
           <circle cx="190" cy="50" r="170" stroke="#BFDBFE" strokeWidth="0.8" strokeDasharray="4 4" />
         </svg>
 
-        <div className="relative z-10 flex items-center justify-between gap-4">
-          {/* Left: Study Feed Kicker & Headline */}
-          <div className="space-y-1 sm:space-y-1.5 min-w-0">
-            <span className="block text-[10px] sm:text-xs font-bold tracking-[0.18em] text-[#DBEAFE] uppercase font-mono">
-              YOUR STUDY FEED
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
+          {/* Left: Official Slogan & Subheading */}
+          <div className="space-y-1.5 sm:space-y-2 min-w-0">
+            <span className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-xs border border-white/25 text-[10px] sm:text-xs font-bold tracking-[0.16em] text-[#DBEAFE] uppercase font-mono">
+              <span>WORLD OPEN KNOWLEDGE ARENA</span>
             </span>
-            <div className="text-2xl sm:text-3xl md:text-[34px] font-bold tracking-tight leading-tight">
-              <span className="text-white block">Learn together.</span>
-              <span className="text-[#BFDBFE] block font-semibold">One question at a time.</span>
+            <div className="text-2xl sm:text-3xl md:text-[34px] font-extrabold tracking-tight leading-tight">
+              <span className="text-white block">For The Students By The Students</span>
+              <span className="text-[#BFDBFE] block font-semibold text-base sm:text-lg md:text-xl mt-1">
+                Learn anything. Challenge minds worldwide.
+              </span>
             </div>
           </div>
 
           {/* Right: Big MCQ Counter & Quick Contribute Action */}
-          <div className="flex flex-col items-end shrink-0 pl-2">
-            <div className="text-3xl sm:text-4xl md:text-5xl font-bold font-mono text-white tabular-nums leading-none tracking-tight drop-shadow-xs">
-              {mcqs.length}
-            </div>
-            <div className="text-xs sm:text-sm text-[#DBEAFE] font-medium mt-1 whitespace-nowrap">
-              MCQs in feed
+          <div className="flex md:flex-col items-center md:items-end justify-between md:justify-center shrink-0 pt-3 md:pt-0 border-t border-white/10 md:border-t-0">
+            <div className="text-left md:text-right">
+              <div className="text-3xl sm:text-4xl md:text-5xl font-bold font-mono text-white tabular-nums leading-none tracking-tight drop-shadow-xs">
+                {mcqs.length}
+              </div>
+              <div className="text-xs sm:text-sm text-[#DBEAFE] font-medium mt-1 whitespace-nowrap">
+                World MCQs Live
+              </div>
             </div>
             <button
               onClick={onOpenCreateModal}
-              className="mt-3 hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/20 hover:bg-white/30 text-white border border-white/40 rounded-lg text-xs font-semibold transition-all active:scale-95 shadow-xs backdrop-blur-xs"
+              className="md:mt-3 inline-flex items-center gap-1.5 px-3.5 py-2 bg-white text-blue-900 hover:bg-blue-50 rounded-xl text-xs font-bold transition-all active:scale-95 shadow-xs"
             >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5] text-white" />
-              <span>Contribute</span>
+              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+              <span>Post Question</span>
             </button>
           </div>
         </div>
@@ -182,7 +240,7 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
         </div>
       </div>
 
-      {/* 1. Quick Composer Box (Aspirant Study Desk Trigger) */}
+      {/* Quick Question Composer Bar */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3 sm:p-4">
         <div className="flex items-center gap-2.5 sm:gap-3">
           <div
@@ -193,16 +251,116 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
 
           <button
             onClick={onOpenCreateModal}
-            className="flex-1 text-left px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/90 text-slate-500 text-xs sm:text-sm border border-slate-200/70 transition-all flex items-center justify-between group shadow-2xs"
+            className="flex-1 text-left px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-500 text-xs sm:text-sm border border-slate-200 transition-colors flex items-center justify-between group"
           >
-            <span className="truncate text-slate-600 font-medium">Post a high-yield exam question, memory rule, or trap...</span>
-            <div className="flex items-center gap-1.5 shrink-0 text-emerald-800 font-bold text-xs bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200/70 ml-2 group-hover:bg-emerald-100 transition-colors">
-              <Plus className="w-3.5 h-3.5 stroke-[3] text-emerald-700" />
-              <span>Create MCQ</span>
+            <span className="truncate text-slate-600 font-medium">Create a question for students worldwide...</span>
+            <div className="flex items-center gap-1.5 shrink-0 text-white font-semibold text-xs bg-slate-900 px-3 py-1.5 rounded-lg ml-2 group-hover:bg-slate-800 transition-colors">
+              <Plus className="w-3.5 h-3.5 stroke-[2.5] text-white" />
+              <span>New Question</span>
             </div>
           </button>
         </div>
       </div>
+
+      {/* Personalized Topic Interests Bar (Connected to Settings) */}
+      {currentView === 'feed' && (
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3 sm:p-4 space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  if (interestedTopics.length === 0) {
+                    openSettingsWithTab('interests');
+                  } else {
+                    setFeedPreferenceMode('interests');
+                  }
+                }}
+                className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  feedPreferenceMode === 'interests' && interestedTopics.length > 0
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>My Interests Feed</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                    feedPreferenceMode === 'interests' && interestedTopics.length > 0
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {interestedTopics.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFeedPreferenceMode('all')}
+                className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  feedPreferenceMode === 'all' || interestedTopics.length === 0
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>All Global Topics</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => openSettingsWithTab('interests')}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200/80 transition-colors shrink-0"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Choose / Create Topics in Settings</span>
+            </button>
+          </div>
+
+          {interestedTopics.length > 0 ? (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none pt-1 border-t border-slate-100">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 shrink-0 mr-1">
+                Your Topics:
+              </span>
+              {interestedTopics.map((topic) => {
+                const isFocused = activeSubtopicFilter === topic;
+                return (
+                  <button
+                    key={topic}
+                    type="button"
+                    onClick={() =>
+                      setActiveSubtopicFilter(isFocused ? 'all' : topic)
+                    }
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors border shrink-0 ${
+                      isFocused
+                        ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {topic}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => openSettingsWithTab('interests')}
+                className="px-2 py-1 rounded-lg text-[11px] font-semibold text-blue-600 hover:bg-blue-50 whitespace-nowrap shrink-0 flex items-center gap-1"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Topic</span>
+              </button>
+            </div>
+          ) : (
+            <div className="text-xs text-slate-500 flex items-center justify-between pt-1 border-t border-slate-100">
+              <span>
+                No specific topics selected yet. Choose from pre-created topics or create your own in Settings.
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 2. Stream & Search Control Bar */}
       <div className="bg-white/80 backdrop-blur-xl border border-white/75 shadow-[0_8px_30px_rgba(31,38,135,0.07)] rounded-2xl lg:bg-white lg:backdrop-blur-none lg:border-slate-200/90 lg:rounded-xl lg:shadow-xs p-3 sm:p-4 space-y-3">
@@ -230,7 +388,10 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
                 </>
               ) : (
                 <>
-                  <span>{streamTitles[currentStream]}</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                    <span>LIVE MCQ Practice Arena</span>
+                  </span>
                   <span className="text-xs font-mono font-normal text-slate-400">
                     ({filteredMCQs.length} questions)
                   </span>
@@ -251,8 +412,8 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search topic, exam, question..."
-              className="w-full pl-8 pr-8 py-1.5 text-xs bg-slate-50 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:bg-white"
+              placeholder="Search topics, questions, science, code..."
+              className="w-full pl-8 pr-8 py-1.5 text-xs bg-slate-50 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
             />
             {searchQuery && (
               <button
@@ -265,64 +426,8 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
           </div>
         </div>
 
-        {/* Exam Tracks Selector (Clean segmented row) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none touch-pan-x text-xs max-w-full">
-          <span className="text-[11px] font-semibold text-slate-400 shrink-0 mr-1">
-            Exam Track:
-          </span>
-          {[
-            { id: 'all', label: 'All Exams' },
-            { id: 'tech', label: 'GATE CS' },
-            { id: 'govt', label: 'UPSC CSE' },
-            { id: 'medical', label: 'NEET PG' },
-            { id: 'engineering', label: 'JEE Adv' },
-            { id: 'business', label: 'CAT Quant' },
-          ].map((track) => {
-            const isSelected = currentStream === track.id;
-            return (
-              <button
-                key={track.id}
-                onClick={() => setCurrentStream(track.id as any)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-colors shrink-0 ${
-                  isSelected
-                    ? 'bg-[#143D2B] text-white font-semibold shadow-2xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'
-                }`}
-              >
-                {track.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Difficulty Filter Chips (Mobile-First Accessible) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs">
-          <span className="text-[11px] font-semibold text-slate-400 shrink-0 mr-1 flex items-center gap-1">
-            <Filter className="w-3 h-3 text-slate-400" />
-            <span>Difficulty:</span>
-          </span>
-          {[
-            { id: 'all', label: 'All Levels' },
-            { id: 'Foundation', label: 'Foundation' },
-            { id: 'Intermediate', label: 'Intermediate' },
-            { id: 'Rank-Decider', label: 'Rank-Decider' },
-          ].map((diff) => {
-            const isSelected = currentDifficulty === diff.id;
-            return (
-              <button
-                key={diff.id}
-                onClick={() => setCurrentDifficulty(diff.id as any)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-colors shrink-0 ${
-                  isSelected
-                    ? 'bg-slate-900 text-white font-semibold shadow-2xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'
-                }`}
-              >
-                {diff.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Multi-Row Interactive Filter Bar (Diagnostic Status, Exam Targets, Contextual Subtopics) */}
+        <FilterBar variant="desk" />
 
         {/* Sort Tabs & Active Filter Badges */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
@@ -367,11 +472,7 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
             <div className="flex items-center gap-2 text-xs">
               <span className="text-slate-500">Filtered</span>
               <button
-                onClick={() => {
-                  setCurrentStream('all');
-                  setCurrentDifficulty('all');
-                  setSearchQuery('');
-                }}
+                onClick={clearAllFilters}
                 className="text-indigo-600 font-semibold hover:underline flex items-center gap-0.5"
               >
                 <span>Reset Filters</span>
@@ -395,7 +496,7 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
             Welcome to MCQ Central
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto mb-6 leading-relaxed">
-            All demo questions have been purged for the live rollout. Be the first aspirant or mentor to publish a high-yield multiple-choice question for competitive exams!
+            Welcome to the open worldwide live MCQ arena! Create, solve, and master knowledge with peers from across the globe in real time.
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-8">
@@ -410,21 +511,21 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 text-left pt-6 border-t border-slate-100">
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/60">
-              <span className="text-xs font-bold text-slate-800 block mb-1">🧠 Active Recall</span>
+              <span className="text-xs font-bold text-slate-800 block mb-1">Active Recall</span>
               <p className="text-[11px] text-slate-500 leading-normal">
-                Post high-yield questions with 4 plausible options to train rapid concept retrieval.
+                Post high-yield questions with four plausible options to train rapid concept retrieval.
               </p>
             </div>
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/60">
-              <span className="text-xs font-bold text-slate-800 block mb-1">🎯 Trap Analysis</span>
+              <span className="text-xs font-bold text-slate-800 block mb-1">Distractor Analysis</span>
               <p className="text-[11px] text-slate-500 leading-normal">
-                Explain examiner traps, subtle distractor nuances, and key takeaways for peers.
+                Explain common misconceptions, subtle distractor nuances, and key takeaways for peers.
               </p>
             </div>
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/60">
-              <span className="text-xs font-bold text-slate-800 block mb-1">📖 Source References</span>
+              <span className="text-xs font-bold text-slate-800 block mb-1">Source Citations</span>
               <p className="text-[11px] text-slate-500 leading-normal">
-                Anchor answer keys to standard syllabus references like NCERT, Laxmikanth, or CLRS.
+                Anchor answer keys to peer-reviewed literature, textbooks, and primary sources.
               </p>
             </div>
           </div>
@@ -440,16 +541,35 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
               ? 'You have not bookmarked any questions yet. Bookmark questions from the feed to review them later!'
               : currentView === 'my-created'
               ? 'You have not authored any questions yet. Share your high-yield exam question with the community!'
+              : feedPreferenceMode === 'interests' && interestedTopics.length > 0
+              ? `No questions found matching your selected topics (${interestedTopics.slice(0, 3).join(', ')}). Post the first question for your topic or switch to All Global Topics.`
               : 'No questions matched your current filter or search criteria. Try resetting filters or compose a new question!'}
           </p>
 
-          <div className="flex items-center justify-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {feedPreferenceMode === 'interests' && interestedTopics.length > 0 && (
+              <>
+                <button
+                  onClick={() => setFeedPreferenceMode('all')}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+                >
+                  Show All Global Topics
+                </button>
+                <button
+                  onClick={() => openSettingsWithTab('interests')}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
+                >
+                  Edit Topics in Settings
+                </button>
+              </>
+            )}
             {hasActiveFilters && (
               <button
                 onClick={() => {
                   setCurrentStream('all');
                   setCurrentDifficulty('all');
                   setSearchQuery('');
+                  clearAllFilters();
                 }}
                 className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
               >
@@ -458,7 +578,7 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
             )}
             <button
               onClick={onOpenCreateModal}
-              className="px-4 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors"
+              className="px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-xs transition-colors"
             >
               + Post New Question
             </button>

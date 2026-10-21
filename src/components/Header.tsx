@@ -9,13 +9,7 @@ import {
   Layers, 
   RotateCcw, 
   User,
-  Building2,
-  GraduationCap,
-  ShieldCheck,
-  TrendingUp,
-  Lock,
   X,
-  AlertCircle,
   Cloud,
   LogIn,
   LogOut,
@@ -45,28 +39,18 @@ export const Header: React.FC<HeaderProps> = ({ onOpenCreateModal }) => {
     signInWithGoogle,
     signOutUser,
     setIsSettingsModalOpen,
+    announcements,
   } = useMCQ();
 
-  const [isLockedNoticeOpen, setIsLockedNoticeOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  const aspirantNavItems: { id: ViewTab; label: string; shortLabel: string; icon: React.ElementType; badge?: number }[] = [
-    { id: 'feed', label: 'Feed', shortLabel: 'Feed', icon: Layers },
-    { id: 'topics', label: 'Explore Topics', shortLabel: 'Explore', icon: Compass },
-    { id: 'bookmarks', label: 'Saved Questions', shortLabel: 'Saved', icon: Bookmark, badge: bookmarks.length },
-    { id: 'leaderboard', label: 'Leaderboard', shortLabel: 'Ranks', icon: Trophy },
-    { id: 'profile', label: 'Dashboard', shortLabel: 'Profile', icon: User },
+  const globalNavItems: { id: ViewTab; label: string; shortLabel: string; icon: React.ElementType; badge?: number }[] = [
+    { id: 'feed', label: 'Live Arena', shortLabel: 'Arena', icon: Layers },
+    { id: 'topics', label: 'World Topics', shortLabel: 'Explore', icon: Compass },
+    { id: 'leaderboard', label: 'Global Leaderboard', shortLabel: 'Ranks', icon: Trophy },
+    { id: 'bookmarks', label: 'Saved Bank', shortLabel: 'Saved', icon: Bookmark, badge: bookmarks.length },
+    { id: 'profile', label: 'My Stats', shortLabel: 'Profile', icon: User },
   ];
-
-  const academyNavItems: { id: ViewTab; label: string; shortLabel: string; icon: React.ElementType; badge?: number }[] = [
-    { id: 'academy-insights', label: 'Insights', shortLabel: 'Insights', icon: TrendingUp },
-    { id: 'academy-tests', label: 'Test Series', shortLabel: 'Tests', icon: Layers },
-    { id: 'academy-students', label: 'Cohort Analytics', shortLabel: 'Cohort', icon: Trophy },
-    { id: 'academy-batches', label: 'Batches', shortLabel: 'Batches', icon: Compass },
-    { id: 'feed', label: 'Public Feed', shortLabel: 'Feed', icon: Bookmark },
-  ];
-
-  const activeNavItems = appMode === 'academy' ? academyNavItems : aspirantNavItems;
 
   const handleNavClick = (id: ViewTab) => {
     setCurrentView(id);
@@ -75,31 +59,33 @@ export const Header: React.FC<HeaderProps> = ({ onOpenCreateModal }) => {
 
   return (
     <>
-      <header className="sticky top-0 z-40 w-full bg-white/80 backdrop-blur-xl border-b border-slate-200/80 shadow-xs lg:bg-white/95 lg:backdrop-blur-md transition-colors">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 xl:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3 w-full">
-          {/* Zone 1: Brand Wordmark */}
-          <div className="flex items-center gap-2 shrink-0">
+      <header className="sticky top-0 z-40 w-full max-w-full bg-white/80 backdrop-blur-xl border-b border-slate-200/80 shadow-xs lg:bg-white/95 lg:backdrop-blur-md transition-colors overflow-x-clip">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 xl:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3 w-full min-w-0">
+          {/* Zone 1: Global Brand Wordmark */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
             <button
-              onClick={() => handleNavClick('feed')}
+              onClick={() => {
+                setCurrentView('feed');
+              }}
               className="group text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-lg p-0.5"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <MCQLogo size="sm" withSparkle={false} />
-                <div className="flex items-baseline gap-1.5">
-                  <span className="text-base sm:text-lg font-bold tracking-tight text-slate-900 group-hover:text-emerald-700 transition-colors whitespace-nowrap">
+                <div className="flex flex-col">
+                  <span className="text-base sm:text-lg font-bold tracking-tight text-slate-900 group-hover:text-emerald-700 transition-colors whitespace-nowrap leading-tight">
                     MCQ Central
                   </span>
-                  <span className="hidden 2xl:inline-block text-[10px] font-medium text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200/60 font-mono">
-                    Aspirant Study Room
+                  <span className="text-[9px] font-mono font-bold tracking-wider text-emerald-700 uppercase leading-none hidden sm:inline">
+                    Global Open Knowledge Arena
                   </span>
                 </div>
               </div>
             </button>
           </div>
 
-          {/* Zone 2: Navigation Links (Responsive text/icons for laptops & desktops) */}
-          <nav className="hidden lg:flex items-center gap-1 xl:gap-1.5 shrink-0">
-            {activeNavItems.map((item) => {
+          {/* Zone 2: Navigation Links (Visible on xl+ desktops to prevent overflow) */}
+          <nav className="hidden xl:flex items-center gap-1 xl:gap-1.5 shrink-0">
+            {globalNavItems.map((item) => {
               const Icon = item.icon;
               const isActive = currentView === item.id;
               return (
@@ -125,45 +111,24 @@ export const Header: React.FC<HeaderProps> = ({ onOpenCreateModal }) => {
             })}
           </nav>
 
-          {/* Zone 3: Primary actions, Daily Streak & Role Switcher */}
+          {/* Zone 3: Primary actions, Daily Streak & World Live Status */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Worldwide Live Indicator */}
+            <div
+              title="Real-time global participation active"
+              className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-emerald-800 bg-emerald-50/90 rounded-lg border border-emerald-200/70 shrink-0"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="text-[11px] font-mono">Worldwide Live</span>
+            </div>
+
             {/* Daily Streak Indicator */}
             <div
-              title={`${userStats.streakDays} day study streak!`}
+              title={`${userStats.streakDays} day global study streak!`}
               className="flex items-center gap-1 px-2 sm:px-2.5 py-1 text-xs font-medium text-amber-700 bg-amber-50/90 rounded-lg border border-amber-200/70 shrink-0"
             >
               <Flame className="w-3.5 h-3.5 text-amber-600 animate-pulse fill-amber-500" />
               <span className="font-mono tabular-nums font-semibold text-xs">{userStats.streakDays}d</span>
-            </div>
-
-            {/* Compact Role Switcher Pill (Visible on wide desktops) */}
-            <div 
-              className="hidden 2xl:flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200 text-xs shrink-0"
-              role="group"
-              aria-label="User role switcher"
-            >
-              <button
-                onClick={() => {
-                  setAppMode('aspirant');
-                  if (currentView.startsWith('academy')) {
-                    setCurrentView('feed');
-                  }
-                }}
-                title="Aspirant Practice Mode (Active)"
-                className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white text-indigo-700 shadow-2xs"
-              >
-                <span className={`w-2 h-2 rounded-full ${userProfile.avatarColor}`} />
-                <span>Aspirant</span>
-              </button>
-
-              <button
-                onClick={() => setIsLockedNoticeOpen(true)}
-                title="Academy Operator Suite (In development)"
-                className="flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] text-slate-500 hover:text-slate-700 transition-colors"
-              >
-                <span>Academy</span>
-                <Lock className="w-2.5 h-2.5 text-amber-600" />
-              </button>
             </div>
 
             {/* Google Sync / Auth Button */}
@@ -210,19 +175,19 @@ export const Header: React.FC<HeaderProps> = ({ onOpenCreateModal }) => {
               <span className="hidden sm:inline">Settings</span>
             </button>
 
-            {/* Primary Action: Post MCQ CTA */}
+            {/* Primary Action: New Question CTA */}
             <button
               onClick={onOpenCreateModal}
-              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-bold text-white rounded-xl transition-all shadow-xs bg-[#143D2B] hover:bg-[#1B4E37] active:bg-[#0D2B1E] border border-emerald-500/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 shrink-0 active:scale-95 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold text-white rounded-lg transition-colors bg-slate-900 hover:bg-slate-800 active:bg-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 shrink-0 whitespace-nowrap"
             >
-              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3] text-[#86EFAC]" />
-              <span>Post MCQ</span>
+              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5] text-white" />
+              <span>New Question</span>
             </button>
 
-            {/* Mobile Menu Hamburger Toggle (Visible < 1024px) */}
+            {/* Mobile Menu Hamburger Toggle (Visible < 1280px) */}
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="lg:hidden p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors shrink-0 focus:outline-none focus:ring-1 focus:ring-emerald-500 min-h-[44px] min-w-[44px] flex items-center justify-center active:scale-95"
+              className="xl:hidden p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors shrink-0 focus:outline-none focus:ring-1 focus:ring-emerald-500 min-h-[44px] min-w-[44px] flex items-center justify-center active:scale-95"
               aria-label="Toggle navigation menu"
             >
               {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -230,12 +195,12 @@ export const Header: React.FC<HeaderProps> = ({ onOpenCreateModal }) => {
           </div>
         </div>
 
-        {/* Mobile Navigation Drawer / Panel (< 1024px) */}
+        {/* Mobile Navigation Drawer / Panel (< 1280px) */}
         {isMobileMenuOpen && (
-          <div className="lg:hidden border-t border-white/60 bg-white/85 backdrop-blur-2xl px-4 py-3.5 space-y-3 animate-in slide-in-from-top-2 duration-150 shadow-2xl">
+          <div className="xl:hidden border-t border-white/60 bg-white/85 backdrop-blur-2xl px-4 py-3.5 space-y-3 animate-in slide-in-from-top-2 duration-150 shadow-2xl">
             {/* Navigation Links */}
             <div className="grid grid-cols-2 gap-1.5">
-              {activeNavItems.map((item) => {
+              {globalNavItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = currentView === item.id;
                 return (
@@ -327,59 +292,17 @@ export const Header: React.FC<HeaderProps> = ({ onOpenCreateModal }) => {
         )}
       </header>
 
-      {/* Academy Feature Locked Modal */}
-      {isLockedNoticeOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 p-6 relative">
-            <button
-              onClick={() => setIsLockedNoticeOpen(false)}
-              className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center shrink-0">
-                <Lock className="w-6 h-6" />
-              </div>
-              <div>
-                <span className="inline-block text-[11px] font-semibold text-amber-700 uppercase tracking-wider bg-amber-100/80 px-2 py-0.5 rounded-full mb-1">
-                  Feature in Development
-                </span>
-                <h3 className="text-base font-bold text-slate-900">
-                  Academy Console is Currently Locked
-                </h3>
-              </div>
-            </div>
-
-            <p className="text-xs text-slate-600 leading-relaxed mb-4">
-              The <strong>Academy Enterprise & Coaching Management Suite</strong> is undergoing scheduled updates for multi-tenant cohort grading and test publishing. It has been locked for the public launch of the aspirant network.
-            </p>
-
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-xs space-y-2 mb-5">
-              <div className="font-semibold text-slate-700 flex items-center gap-1.5">
-                <AlertCircle className="w-4 h-4 text-indigo-600" />
-                <span>Available Live Aspirant Features:</span>
-              </div>
-              <ul className="list-disc pl-5 text-slate-600 space-y-1 text-[11px]">
-                <li>Solve real-time high-yield MCQs across GATE, UPSC, NEET, JEE & CAT</li>
-                <li>Instant active recall explanations, trap analysis & source citations</li>
-                <li>Post and share your own high-yield questions with the community</li>
-                <li>Personalized study streaks, diagnostic accuracy & revision bookmarks</li>
-              </ul>
-            </div>
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                onClick={() => setIsLockedNoticeOpen(false)}
-                className="w-full py-2 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
-              >
-                Continue in Aspirant Mode
-              </button>
-            </div>
+      {/* Urgent Announcement Banner if active */}
+      {announcements.filter((a) => a.active && a.priority === 'urgent').map((ann) => (
+        <div key={ann.id} className="bg-gradient-to-r from-red-600 to-rose-700 text-white text-xs px-4 py-2 font-medium flex items-center justify-between gap-2 shadow-xs">
+          <div className="flex items-center gap-2 mx-auto">
+            <span className="font-bold tracking-wider uppercase text-[10px] bg-white/20 px-1.5 py-0.2 rounded font-mono">
+              BULLETIN
+            </span>
+            <span><strong>{ann.title}:</strong> {ann.content}</span>
           </div>
         </div>
-      )}
+      ))}
     </>
   );
 };

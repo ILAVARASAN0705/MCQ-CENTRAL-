@@ -114,7 +114,7 @@ export function evaluateAspirantBadges(params: BadgeEvaluationParams): BadgeItem
       title: 'Top Contributor',
       category: 'contribution',
       tier: 'Diamond',
-      description: 'Elevate the aspirant community by authoring questions that generate active test attempts & peer praise.',
+      description: 'Elevate the student community by authoring questions that generate active test attempts & peer praise.',
       criteria: 'Author at least 1 verified MCQ that reaches 10+ peer drills or likes.',
       progress: {
         current: Math.min(totalPeerAttemptsOnCreated + totalLikesOnCreated, 10),

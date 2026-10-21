@@ -6,7 +6,6 @@ import {
   Check, 
   CheckCheck, 
   Paperclip, 
-  Smile, 
   Send, 
   PenSquare, 
   Eye, 
@@ -37,6 +36,7 @@ import {
 import confetti from 'canvas-confetti';
 import { useMCQ } from '../context/MCQContext';
 import { MCQPost, ExamStream, CollectionCategory } from '../types';
+import { FilterBar } from './FilterBar';
 
 interface TelegramViewProps {
   onOpenCreateModal: (draftText?: string) => void;
@@ -63,7 +63,12 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
     setThemeLayout,
     telegramWallpaper,
     currentStream,
-    setCurrentStream
+    setCurrentStream,
+    solvedStatusFilter,
+    activeExamTargetFilter,
+    activeSubtopicFilter,
+    clearAllFilters,
+    hasActiveFilters,
   } = useMCQ();
 
   // Channel & Navigation State
@@ -75,7 +80,6 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
   const [inlineCommentText, setInlineCommentText] = useState<{ [mcqId: string]: string }>({});
   const [showChannelDropdown, setShowChannelDropdown] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [broadcastDraft, setBroadcastDraft] = useState('');
   const [mobileView, setMobileView] = useState<'list' | 'chat'>('chat');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -193,82 +197,82 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
         unreadCount: getUnvotedCount(() => true),
         isVerified: true,
         isPermanent: true, // Permanent chat: user CANNOT delete this
-        subscriberCount: '4.8k aspirants',
+        subscriberCount: '12.8k members',
         streamFilter: 'all' as ExamStream | 'all',
       },
       {
-        id: 'upsc-prelims',
-        name: 'UPSC Civil Services Hub',
+        id: 'world-history',
+        name: 'World History & Geopolitics',
         category: 'stream',
         avatarBg: 'bg-[#4F46E5]',
         avatarText: '🏛️',
-        lastMessage: latestGovt ? `${latestGovt.author.name}: ${latestGovt.questionText.slice(0, 34)}...` : 'Prelims General Studies & CSAT questions',
+        lastMessage: latestGovt ? `${latestGovt.author.name}: ${latestGovt.questionText.slice(0, 34)}...` : 'Civilizations, Treaties & Global Affairs',
         time: latestGovt ? latestGovt.createdAt : 'Daily',
         isPinned: false,
         unreadCount: getUnvotedCount((m) => m.stream === 'govt'),
         isVerified: false,
-        isPermanent: false, // User CAN remove this chat
-        subscriberCount: '2.4k aspirants',
+        isPermanent: false,
+        subscriberCount: '8.4k members',
         streamFilter: 'govt' as ExamStream | 'all',
       },
       {
-        id: 'gate-tech',
-        name: 'GATE & CS Engineering',
+        id: 'cs-ai-systems',
+        name: 'Computer Science & AI Systems',
         category: 'stream',
         avatarBg: 'bg-[#0284C7]',
         avatarText: '💻',
-        lastMessage: latestTech ? `${latestTech.author.name}: ${latestTech.questionText.slice(0, 34)}...` : 'DSA, DBMS, OS, and System Design problems',
+        lastMessage: latestTech ? `${latestTech.author.name}: ${latestTech.questionText.slice(0, 34)}...` : 'Algorithms, Machine Learning & Systems',
         time: latestTech ? latestTech.createdAt : 'Daily',
         isPinned: false,
         unreadCount: getUnvotedCount((m) => m.stream === 'tech'),
         isVerified: false,
-        isPermanent: false, // User CAN remove this chat
-        subscriberCount: '3.1k aspirants',
+        isPermanent: false,
+        subscriberCount: '15.1k members',
         streamFilter: 'tech' as ExamStream | 'all',
       },
       {
-        id: 'neet-medical',
-        name: 'NEET PG & Medical Sciences',
+        id: 'medical-bio',
+        name: 'Medical Sciences & Biology',
         category: 'stream',
         avatarBg: 'bg-[#E11D48]',
         avatarText: '🩺',
-        lastMessage: latestMed ? `${latestMed.author.name}: ${latestMed.questionText.slice(0, 34)}...` : 'Clinical scenarios, Pharma & Pathology mnemonics',
+        lastMessage: latestMed ? `${latestMed.author.name}: ${latestMed.questionText.slice(0, 34)}...` : 'Physiology, Neuroscience & Genetics',
         time: latestMed ? latestMed.createdAt : 'Daily',
         isPinned: false,
         unreadCount: getUnvotedCount((m) => m.stream === 'medical'),
         isVerified: false,
-        isPermanent: false, // User CAN remove this chat
-        subscriberCount: '1.9k aspirants',
+        isPermanent: false,
+        subscriberCount: '9.2k members',
         streamFilter: 'medical' as ExamStream | 'all',
       },
       {
-        id: 'jee-engineering',
-        name: 'JEE & Engineering Sciences',
+        id: 'physics-cosmology',
+        name: 'Physics, Astrophysics & Math',
         category: 'stream',
         avatarBg: 'bg-[#8B5CF6]',
-        avatarText: '📐',
-        lastMessage: latestEng ? `${latestEng.author.name}: ${latestEng.questionText.slice(0, 34)}...` : 'Mechanics, Electromagnetics & Calculus drills',
+        avatarText: '🔭',
+        lastMessage: latestEng ? `${latestEng.author.name}: ${latestEng.questionText.slice(0, 34)}...` : 'Quantum Mechanics, Relativity & Cosmology',
         time: latestEng ? latestEng.createdAt : 'Daily',
         isPinned: false,
         unreadCount: getUnvotedCount((m) => m.stream === 'engineering'),
         isVerified: false,
-        isPermanent: false, // User CAN remove this chat
-        subscriberCount: '1.5k aspirants',
+        isPermanent: false,
+        subscriberCount: '7.5k members',
         streamFilter: 'engineering' as ExamStream | 'all',
       },
       {
-        id: 'cat-quant',
-        name: 'CAT Quantitative Aptitude',
+        id: 'economics-markets',
+        name: 'Global Economics & Finance',
         category: 'stream',
         avatarBg: 'bg-[#EA580C]',
         avatarText: '📈',
-        lastMessage: latestBiz ? `${latestBiz.author.name}: ${latestBiz.questionText.slice(0, 34)}...` : 'Data Interpretation & Quant shortcuts',
+        lastMessage: latestBiz ? `${latestBiz.author.name}: ${latestBiz.questionText.slice(0, 34)}...` : 'Macroeconomics, Markets & Game Theory',
         time: latestBiz ? latestBiz.createdAt : 'Daily',
         isPinned: false,
         unreadCount: getUnvotedCount((m) => m.stream === 'business'),
         isVerified: false,
-        isPermanent: false, // User CAN remove this chat
-        subscriberCount: '2.1k aspirants',
+        isPermanent: false,
+        subscriberCount: '6.3k members',
         streamFilter: 'business' as ExamStream | 'all',
       },
       {
@@ -347,6 +351,21 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
       if (activeChannelId === 'my-questions') {
         if (!m.userCreated) return false;
       }
+      // Solved status diagnostic filter
+      if (solvedStatusFilter !== 'all') {
+        const userChoice = userVotes[m.id];
+        if (solvedStatusFilter === 'unsolved' && userChoice) return false;
+        if (solvedStatusFilter === 'correct' && (!userChoice || userChoice !== m.correctOptionId)) return false;
+        if (solvedStatusFilter === 'incorrect' && (!userChoice || userChoice === m.correctOptionId)) return false;
+      }
+      // Exam Target filter
+      if (activeExamTargetFilter !== 'all' && m.examTarget !== activeExamTargetFilter) {
+        return false;
+      }
+      // Subtopic filter
+      if (activeSubtopicFilter !== 'all' && m.subTopic !== activeSubtopicFilter) {
+        return false;
+      }
       // Search query filter
       if (telegramSearch.trim()) {
         const q = telegramSearch.toLowerCase();
@@ -359,7 +378,19 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
       }
       return true;
     });
-  }, [mcqs, activeChannel, activeChannelId, selectedSavedCategory, bookmarks, collections, telegramSearch]);
+  }, [
+    mcqs, 
+    activeChannel, 
+    activeChannelId, 
+    selectedSavedCategory, 
+    bookmarks, 
+    collections, 
+    telegramSearch,
+    userVotes,
+    solvedStatusFilter,
+    activeExamTargetFilter,
+    activeSubtopicFilter
+  ]);
 
   const getWallpaperBackground = () => {
     switch (telegramWallpaper) {
@@ -417,11 +448,6 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
     const draft = broadcastDraft.trim();
     onOpenCreateModal(draft);
     setBroadcastDraft('');
-  };
-
-  const insertEmoji = (emoji: string) => {
-    setBroadcastDraft((prev) => prev + emoji);
-    setShowEmojiPicker(false);
   };
 
   // Create category directly from Saved Questions Channel
@@ -939,6 +965,9 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                 <span>Broadcast</span>
               </button>
             </div>
+
+            {/* Multi-Row Interactive Filter Bar (Diagnostic Status, Exam Scope, Contextual Topics) */}
+            <FilterBar variant="telegram" className="rounded-2xl shadow-xs border border-blue-200/50" />
 
             {/* SAVED QUESTIONS CATEGORY MANAGEMENT BAR (When inside Saved Questions Vault) */}
             {activeChannelId === 'library-vault' && (
@@ -1474,7 +1503,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                       ? selectedSavedCategory !== 'all'
                         ? `No questions saved in this category yet. Click the mini Save button on any MCQ to add questions here!`
                         : 'You have not saved any questions yet. Bookmark high-yield questions from the feed to review them here.'
-                      : 'Be the first aspirant to broadcast a question to fellow peers!'}
+                      : 'Be the first member to broadcast a question to the world arena!'}
                   </p>
 
                   <div className="pt-2 flex justify-center gap-2">
@@ -1504,29 +1533,13 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
           {/* BOTTOM BROADCAST BAR: Floating Rounded White Pill (Matching Screenshot) */}
           <div className="mt-2 shrink-0 max-w-3xl w-full mx-auto relative">
             
-            {/* Quick Emoji / Symbol Popover */}
-            {showEmojiPicker && (
-              <div className="absolute bottom-full mb-2 right-4 bg-white rounded-2xl shadow-xl border border-slate-200 p-2.5 flex items-center gap-2 z-40 animate-in fade-in">
-                {['⚡', '📐', '🧬', '🎯', '💡', '🏛️', '✓', '⚠️', '⭐'].map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    onClick={() => insertEmoji(em)}
-                    className="w-8 h-8 rounded-lg hover:bg-slate-100 text-base flex items-center justify-center transition-colors"
-                  >
-                    {em}
-                  </button>
-                ))}
-              </div>
-            )}
-
             <div className="bg-white rounded-2xl shadow-lg border border-slate-200/70 p-2 flex items-center gap-2">
               {/* Paperclip */}
               <button 
                 type="button"
                 onClick={() => onOpenCreateModal(broadcastDraft)}
                 className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors shrink-0"
-                title="Attach full MCQ options & solution"
+                title="Open Question Builder"
               >
                 <Paperclip className="w-5 h-5" />
               </button>
@@ -1539,19 +1552,9 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') handleBroadcastSend();
                 }}
-                placeholder={`Broadcast a question to ${activeChannel.name}...`}
+                placeholder={`Draft a question to ${activeChannel.name}...`}
                 className="flex-1 bg-transparent px-2 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none"
               />
-
-              {/* Emoji icon */}
-              <button 
-                type="button"
-                onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-                className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors shrink-0"
-                title="Insert symbol / emoji"
-              >
-                <Smile className="w-5 h-5" />
-              </button>
 
               {/* Blue Circular Send Button */}
               <button

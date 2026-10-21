@@ -1,6 +1,6 @@
 {
   "name": "MCQ Central",
-  "description": "Collaborative social micro-learning platform for competitive exam aspirants to solve, share, and discuss high-yield multiple-choice questions.",
+  "description": "For The Students By The Students — The global open knowledge and live quiz network for learners, creators, and thinkers worldwide.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

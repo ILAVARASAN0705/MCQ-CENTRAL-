@@ -8,11 +8,11 @@ import { LeaderboardView } from './components/LeaderboardView';
 import { TopicExploreView } from './components/TopicExploreView';
 import { CreateMCQModal } from './components/CreateMCQModal';
 import { UserProfileView } from './components/UserProfileView';
-import { AcademyDashboardView } from './components/AcademyDashboardView';
 
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { SaveToCollectionModal } from './components/SaveToCollectionModal';
 import { SettingsModal } from './components/SettingsModal';
+import { TopicOnboardingModal } from './components/TopicOnboardingModal';
 import { TelegramView } from './components/TelegramView';
 import { Bookmark, X } from 'lucide-react';
 
@@ -43,6 +43,7 @@ const AppContent: React.FC = () => {
     return (
       <>
         <TelegramView onOpenCreateModal={handleOpenCreateModal} />
+        <TopicOnboardingModal />
         <SettingsModal />
         <CreateMCQModal
           isOpen={isCreateModalOpen || isEditModalOpen}
@@ -96,27 +97,29 @@ const AppContent: React.FC = () => {
       <Header onOpenCreateModal={() => setIsCreateModalOpen(true)} />
 
       {/* Main Content Viewport (Desktop 1440px target, tablet & mobile responsive with bottom padding for glass nav) */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-4 lg:px-6 xl:px-8 py-4 sm:py-6 pb-24 lg:pb-6 relative z-10">
-        <div className="flex flex-col lg:flex-row gap-4 lg:gap-5 xl:gap-6 items-start w-full max-w-full">
-          {/* Left Sidebar: Tracks, Difficulties, and Personal library */}
-          <LeftSidebar />
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-4 lg:px-6 xl:px-8 py-4 sm:py-6 pb-24 lg:pb-6 relative z-10 overflow-hidden">
+        {currentView === 'profile' ? (
+          <UserProfileView />
+        ) : (
+          <div className="flex flex-col lg:flex-row gap-4 lg:gap-5 xl:gap-6 items-start w-full max-w-full">
+            {/* Left Sidebar: Global Domains, Level Filters, and Collections */}
+            <LeftSidebar />
 
-          {/* Central Stage: Live Feed, Explore, Leaderboard, or Profile */}
-          <div className="flex-1 min-w-0 w-full max-w-full">
-            {currentView === 'profile' ? (
-              <UserProfileView />
-            ) : currentView === 'leaderboard' ? (
-              <LeaderboardView />
-            ) : currentView === 'topics' ? (
-              <TopicExploreView />
-            ) : (
-              <MainFeed onOpenCreateModal={() => setIsCreateModalOpen(true)} />
-            )}
+            {/* Central Stage: Live Feed, Explore, Leaderboard */}
+            <div className="flex-1 min-w-0 w-full max-w-full">
+              {currentView === 'leaderboard' ? (
+                <LeaderboardView />
+              ) : currentView === 'topics' ? (
+                <TopicExploreView />
+              ) : (
+                <MainFeed onOpenCreateModal={() => setIsCreateModalOpen(true)} />
+              )}
+            </div>
+
+            {/* Right Sidebar: World Diagnostic metrics, Trending Global Topics */}
+            <RightSidebar />
           </div>
-
-          {/* Right Sidebar: Diagnostic metrics, Mnemonics, Trending Syllabi */}
-          <RightSidebar />
-        </div>
+        )}
       </main>
 
       {/* Footer (Quiet Copyright & Platform Information - Anti-Slop Compliant) */}
@@ -125,18 +128,19 @@ const AppContent: React.FC = () => {
           <div className="flex items-center gap-2">
             <span className="font-semibold text-slate-700">MCQ Central</span>
             <span aria-hidden="true">·</span>
-            <span>Collaborative Question Network for Competitive Aspirants</span>
+            <span>Global Open Knowledge & Live Quiz Network</span>
           </div>
           <div className="flex items-center gap-4 text-[11px] text-slate-600">
-            <span>Tech (GATE & DSA)</span>
+            <span className="flex items-center gap-1 text-rose-600 font-semibold">
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+              LIVE Worldwide Arena
+            </span>
             <span aria-hidden="true">·</span>
-            <span>UPSC CSE & State PSCs</span>
+            <span>Real-time Peer Solving</span>
             <span aria-hidden="true">·</span>
-            <span>NEET PG</span>
+            <span>Instant Rationale</span>
             <span aria-hidden="true">·</span>
-            <span>JEE Adv</span>
-            <span aria-hidden="true">·</span>
-            <span>CAT</span>
+            <span>Open Knowledge</span>
           </div>
         </div>
       </footer>
@@ -161,6 +165,7 @@ const AppContent: React.FC = () => {
       />
 
       {/* Global Display & Layout Settings Modal */}
+      <TopicOnboardingModal />
       <SettingsModal />
 
       {/* Visual Toast Notification for Saved Questions */}

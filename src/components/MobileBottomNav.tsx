@@ -15,7 +15,11 @@ interface MobileBottomNavProps {
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onOpenCreateModal }) => {
-  const { currentView, setCurrentView, bookmarks, currentUser } = useMCQ();
+  const { currentView, setCurrentView, bookmarks } = useMCQ();
+
+  const handleNavClick = (id: ViewTab) => {
+    setCurrentView(id);
+  };
 
   const navItems: { id: ViewTab; label: string; icon: React.ElementType; badge?: number }[] = [
     { id: 'feed', label: 'Feed', icon: Layers },
@@ -38,7 +42,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onOpenCreateMo
           return (
             <button
               key={item.id}
-              onClick={() => setCurrentView(item.id)}
+              onClick={() => handleNavClick(item.id)}
               className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-all relative active:scale-95 ${
                 isActive 
                   ? 'text-blue-600 font-semibold bg-blue-50/80 shadow-2xs' 
@@ -71,7 +75,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onOpenCreateMo
           return (
             <button
               key={item.id}
-              onClick={() => setCurrentView(item.id)}
+              onClick={() => handleNavClick(item.id)}
               className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-all relative active:scale-95 ${
                 isActive 
                   ? 'text-blue-600 font-semibold bg-blue-50/80 shadow-2xs' 

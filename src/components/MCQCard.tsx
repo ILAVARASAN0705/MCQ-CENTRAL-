@@ -18,7 +18,11 @@ import {
   Edit3,
   Trash2,
   MoreVertical,
-  Copy
+  Copy,
+  ShieldCheck,
+  X,
+  RefreshCw,
+  AlertCircle
 } from 'lucide-react';
 import { MCQPost } from '../types';
 import { useMCQ } from '../context/MCQContext';
@@ -144,10 +148,10 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
     business: 'Business & Quant',
   };
 
-  const authorName = post.author?.name || 'Aspirant Contributor';
-  const authorHandle = post.author?.handle || 'aspirant';
+  const authorName = post.author?.name || 'Student Contributor';
+  const authorHandle = post.author?.handle || 'student';
   const authorAvatarColor = post.author?.avatarColor || 'bg-indigo-600';
-  const authorExamFocus = post.author?.examFocus || 'Competitive Aspirant';
+  const authorExamFocus = post.author?.examFocus || 'Active Scholar';
 
   return (
     <article className="bg-white/80 backdrop-blur-xl border border-white/75 shadow-[0_8px_30px_rgba(31,38,135,0.08)] rounded-2xl p-4 sm:p-5 lg:bg-white lg:backdrop-blur-none lg:border-slate-200/90 lg:shadow-xs lg:rounded-xl lg:p-6 mb-4 relative transition-all hover:border-blue-200/80 lg:hover:border-slate-300">
@@ -178,7 +182,7 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
               </span>
               {post.author?.verifiedMentor && (
                 <span
-                  title="Verified Aspirant Mentor / Exam Ranker"
+                  title="Verified Student Mentor / Scholar"
                   className="text-blue-600 text-xs inline-flex items-center"
                 >
                   ✓
@@ -199,11 +203,14 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
         {/* Right Header Metadata & Action Tools */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <div className="text-right">
-            <div className="text-[10px] sm:text-xs font-semibold text-slate-700">
-              {streamLabels[post.stream] || post.stream}
+            <div className="flex items-center gap-1 justify-end">
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+              <span className="text-[10px] sm:text-xs font-bold text-rose-700 bg-rose-50 px-1.5 py-0.2 rounded border border-rose-200/60 font-mono">
+                LIVE
+              </span>
             </div>
-            <div className="text-[9px] sm:text-[11px] text-slate-500 font-medium">
-              {post.difficulty}
+            <div className="text-[9px] sm:text-[11px] text-slate-500 font-medium truncate max-w-[120px]">
+              {post.subTopic || post.difficulty}
             </div>
           </div>
 
@@ -477,28 +484,30 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
 
       {/* Surrender / Reveal Hint if not yet answered */}
       {!isAnswerExposed ? (
-        <div className="flex items-center justify-between py-2 border-t border-slate-100/80 text-xs text-slate-500">
+        <div className="flex items-center justify-between py-2 border-t border-slate-100/80 text-xs text-slate-500 flex-wrap gap-2">
           <span>Select an option to test your recall & see peer statistics.</span>
           <button
             onClick={handleRevealClick}
-            className="text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline"
+            className="text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
           >
             Reveal Key (Surrender)
           </button>
         </div>
       ) : (
-        <div className="flex items-center justify-between py-2 border-t border-slate-100/80 text-xs">
+        <div className="flex items-center justify-between py-2 border-t border-slate-100/80 text-xs flex-wrap gap-2">
           <div className="text-slate-500 font-mono">
-            {post.stats.totalAttempts} aspirant attempts recorded
+            {post.stats.totalAttempts} student attempts recorded
           </div>
-          <button
-            onClick={() => setShowExplanation(!showExplanation)}
-            className="flex items-center gap-1 font-semibold text-blue-600 hover:text-blue-700 transition-colors"
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>{showExplanation ? 'Hide Rationale' : 'View Expert Rationale'}</span>
-            {showExplanation ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowExplanation(!showExplanation)}
+              className="flex items-center gap-1 font-semibold text-blue-600 hover:text-blue-700 transition-colors"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>{showExplanation ? 'Hide Rationale' : 'View Expert Rationale'}</span>
+              {showExplanation ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+          </div>
         </div>
       )}
 
@@ -643,7 +652,7 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
         <div className="mt-4 pt-4 border-t border-slate-100 space-y-4">
           <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
             <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
-            <span>Aspirant Discourse & Mnemonics ({postComments.length})</span>
+            <span>Student Discussions & Explanations ({postComments.length})</span>
           </h4>
 
           {/* Add comment form */}

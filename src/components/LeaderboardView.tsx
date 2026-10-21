@@ -18,9 +18,9 @@ export const LeaderboardView: React.FC = () => {
     const list = [
       {
         rank: 1,
-        name: currentUser?.name || 'Aspirant',
-        handle: currentUser?.handle || 'aspirant',
-        badge: currentUser?.examFocus || 'Active Aspirant',
+        name: currentUser?.name || 'Knowledge Explorer',
+        handle: currentUser?.handle || 'scholar',
+        badge: currentUser?.examFocus || 'Active Thinker',
         avatarColor: currentUser?.avatarColor || 'bg-indigo-600',
         solved: userStats.attemptedCount,
         accuracy: accuracy,
@@ -45,9 +45,9 @@ export const LeaderboardView: React.FC = () => {
       if (!authorMap.has(authorId)) {
         authorMap.set(authorId, {
           rank: 0,
-          name: m.author?.name || 'Aspirant Contributor',
-          handle: m.author?.handle || 'aspirant',
-          badge: m.author?.examFocus || 'Aspirant Contributor',
+          name: m.author?.name || 'World Contributor',
+          handle: m.author?.handle || 'contributor',
+          badge: m.author?.examFocus || 'World Contributor',
           avatarColor: m.author?.avatarColor || 'bg-emerald-600',
           solved: totalAttempts,
           accuracy: totalAttempts > 0 ? Math.round((correctAttempts / totalAttempts) * 100) : 0,
@@ -79,9 +79,9 @@ export const LeaderboardView: React.FC = () => {
             <Trophy className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Aspirant Honor Roll & Hall of Fame</h2>
+            <h2 className="text-lg font-bold text-slate-900">Global Worldwide Leaderboard & Hall of Fame</h2>
             <p className="text-xs text-slate-500">
-              Rankings based on deliberate problem-solving, diagnostic accuracy, and high-yield MCQ contributions.
+              Live worldwide rankings based on deliberate recall, diagnostic accuracy, and open knowledge contributions.
             </p>
           </div>
         </div>
@@ -161,7 +161,7 @@ export const LeaderboardView: React.FC = () => {
             <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
               <tr>
                 <th className="py-3 px-4 w-12 text-center">Rank</th>
-                <th className="py-3 px-4">Aspirant / Mentor</th>
+                <th className="py-3 px-4">Contributor / Thinker</th>
                 <th className="py-3 px-4 text-center">Questions Solved</th>
                 <th className="py-3 px-4 text-center">Diagnostic Accuracy</th>
                 <th className="py-3 px-4 text-center">Active Streak</th>
@@ -182,13 +182,19 @@ export const LeaderboardView: React.FC = () => {
                   >
                     <td className="py-3.5 px-4 text-center font-bold text-slate-700">
                       {rankNum === 1 ? (
-                        <span className="text-amber-500 text-sm">🥇</span>
+                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-100 text-amber-900 text-xs font-bold font-mono">
+                          1
+                        </span>
                       ) : rankNum === 2 ? (
-                        <span className="text-slate-400 text-sm">🥈</span>
+                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-200 text-slate-800 text-xs font-bold font-mono">
+                          2
+                        </span>
                       ) : rankNum === 3 ? (
-                        <span className="text-amber-700 text-sm">🥉</span>
+                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-xs font-bold font-mono">
+                          3
+                        </span>
                       ) : (
-                        <span className="font-mono">{rankNum}</span>
+                        <span className="font-mono text-slate-500">{rankNum}</span>
                       )}
                     </td>
 
