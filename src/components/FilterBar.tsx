@@ -39,48 +39,48 @@ export const STREAM_COLORS: Record<ExamStream | 'all', {
     label: 'All Tracks',
   },
   tech: {
-    bg: 'bg-sky-50',
-    activeBg: 'bg-[#0284C7]',
-    text: 'text-sky-800',
+    bg: 'bg-slate-100',
+    activeBg: 'bg-[#0d0d0d]',
+    text: 'text-slate-800',
     activeText: 'text-white',
-    border: 'border-sky-200',
-    dot: 'bg-[#0284C7]',
+    border: 'border-slate-200',
+    dot: 'bg-[#0d0d0d]',
     label: 'Tech & CS',
   },
   govt: {
-    bg: 'bg-indigo-50',
-    activeBg: 'bg-[#4F46E5]',
-    text: 'text-indigo-800',
+    bg: 'bg-slate-100',
+    activeBg: 'bg-[#0d0d0d]',
+    text: 'text-slate-800',
     activeText: 'text-white',
-    border: 'border-indigo-200',
-    dot: 'bg-[#4F46E5]',
+    border: 'border-slate-200',
+    dot: 'bg-[#0d0d0d]',
     label: 'Civil Services & Govt',
   },
   medical: {
-    bg: 'bg-rose-50',
-    activeBg: 'bg-[#E11D48]',
-    text: 'text-rose-800',
+    bg: 'bg-slate-100',
+    activeBg: 'bg-[#0d0d0d]',
+    text: 'text-slate-800',
     activeText: 'text-white',
-    border: 'border-rose-200',
-    dot: 'bg-[#E11D48]',
+    border: 'border-slate-200',
+    dot: 'bg-[#0d0d0d]',
     label: 'Medical Sciences',
   },
   engineering: {
-    bg: 'bg-violet-50',
-    activeBg: 'bg-[#8B5CF6]',
-    text: 'text-violet-800',
+    bg: 'bg-slate-100',
+    activeBg: 'bg-[#0d0d0d]',
+    text: 'text-slate-800',
     activeText: 'text-white',
-    border: 'border-violet-200',
-    dot: 'bg-[#8B5CF6]',
+    border: 'border-slate-200',
+    dot: 'bg-[#0d0d0d]',
     label: 'Engineering Sciences',
   },
   business: {
-    bg: 'bg-amber-50',
-    activeBg: 'bg-[#EA580C]',
-    text: 'text-amber-800',
+    bg: 'bg-slate-100',
+    activeBg: 'bg-[#0d0d0d]',
+    text: 'text-slate-800',
     activeText: 'text-white',
-    border: 'border-amber-200',
-    dot: 'bg-[#EA580C]',
+    border: 'border-slate-200',
+    dot: 'bg-[#0d0d0d]',
     label: 'Business & Quant',
   },
 };
@@ -171,7 +171,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   const isTelegram = variant === 'telegram';
 
   const containerClasses = isTelegram
-    ? 'p-2 sm:p-2.5 bg-[#f4f7fa] dark:bg-[#182533] border-b border-slate-200 dark:border-slate-800 space-y-2'
+    ? 'p-2 sm:p-2.5 bg-slate-50 border-b border-slate-200 space-y-2'
     : 'p-3 sm:p-3.5 bg-slate-50/90 rounded-2xl border border-slate-200/80 space-y-2.5 shadow-2xs';
 
   const handleClear = () => {
@@ -187,8 +187,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
       {/* ============================================================== */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none touch-pan-x text-xs">
         {/* Live Indicator Badge */}
-        <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 border border-rose-200/80 font-bold shrink-0 shadow-2xs">
-          <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+        <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 text-slate-900 border border-slate-300 font-bold shrink-0 shadow-2xs">
+          <span className="w-2 h-2 rounded-full bg-slate-900 animate-pulse" />
           <span className="text-[10px] font-mono tracking-wider">LIVE</span>
         </div>
 
@@ -198,13 +198,13 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           onClick={() => setSolvedStatusFilter('all')}
           className={`px-2.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 border ${
             solvedStatusFilter === 'all'
-              ? 'bg-slate-900 text-white border-slate-900 shadow-2xs dark:bg-sky-600 dark:border-sky-600'
-              : 'bg-white dark:bg-[#242f3d] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-[#2b394a]'
+              ? 'bg-[#0d0d0d] text-white border-[#0d0d0d] shadow-2xs'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
           }`}
         >
           <span>All Questions</span>
           <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-            solvedStatusFilter === 'all' ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300'
+            solvedStatusFilter === 'all' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
           }`}>
             {solvedCounts.total}
           </span>
@@ -216,16 +216,15 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           onClick={() => setSolvedStatusFilter('unsolved')}
           className={`px-2.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 border ${
             solvedStatusFilter === 'unsolved'
-              ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-2xs'
-              : 'bg-white dark:bg-[#242f3d] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-[#2b394a]'
+              ? 'bg-[#0d0d0d] text-white border-[#0d0d0d] shadow-2xs'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
           }`}
           title="Questions you haven't attempted yet"
         >
-          <span className="w-2 h-2 rounded-full bg-[#3B82F6] shrink-0" />
-          <HelpCircle className="w-3.5 h-3.5 text-[#3B82F6]" />
+          <HelpCircle className="w-3.5 h-3.5" />
           <span>Unattempted</span>
           <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-            solvedStatusFilter === 'unsolved' ? 'bg-white/20 text-white' : 'bg-blue-50 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
+            solvedStatusFilter === 'unsolved' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
           }`}>
             {solvedCounts.unattempted}
           </span>
@@ -237,16 +236,15 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           onClick={() => setSolvedStatusFilter('incorrect')}
           className={`px-2.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 border ${
             solvedStatusFilter === 'incorrect'
-              ? 'bg-[#E11D48] text-white border-[#E11D48] shadow-2xs'
-              : 'bg-white dark:bg-[#242f3d] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-[#2b394a]'
+              ? 'bg-[#0d0d0d] text-white border-[#0d0d0d] shadow-2xs'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
           }`}
           title="Questions you got wrong (Mistakes Notebook)"
         >
-          <span className="w-2 h-2 rounded-full bg-[#E11D48] shrink-0" />
-          <AlertTriangle className="w-3.5 h-3.5 text-[#E11D48]" />
+          <AlertTriangle className="w-3.5 h-3.5" />
           <span>Needs Revision</span>
           <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-            solvedStatusFilter === 'incorrect' ? 'bg-white/20 text-white' : 'bg-rose-50 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300'
+            solvedStatusFilter === 'incorrect' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
           }`}>
             {solvedCounts.incorrect}
           </span>
@@ -258,16 +256,15 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           onClick={() => setSolvedStatusFilter('correct')}
           className={`px-2.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 shrink-0 border ${
             solvedStatusFilter === 'correct'
-              ? 'bg-[#059669] text-white border-[#059669] shadow-2xs'
-              : 'bg-white dark:bg-[#242f3d] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-[#2b394a]'
+              ? 'bg-[#0d0d0d] text-white border-[#0d0d0d] shadow-2xs'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
           }`}
           title="Questions you answered correctly"
         >
-          <span className="w-2 h-2 rounded-full bg-[#059669] shrink-0" />
-          <CheckCircle2 className="w-3.5 h-3.5 text-[#059669]" />
+          <CheckCircle2 className="w-3.5 h-3.5" />
           <span>Mastered</span>
           <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-            solvedStatusFilter === 'correct' ? 'bg-white/20 text-white' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+            solvedStatusFilter === 'correct' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
           }`}>
             {solvedCounts.correct}
           </span>
@@ -302,8 +299,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           onClick={() => setCurrentDifficulty('all')}
           className={`px-2.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap transition-all shrink-0 border ${
             currentDifficulty === 'all'
-              ? 'bg-[#143D2B] text-white border-[#143D2B] shadow-2xs dark:bg-emerald-700 dark:border-emerald-700'
-              : 'bg-white dark:bg-[#242f3d] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-[#2b394a]'
+              ? 'bg-[#0d0d0d] text-white border-[#0d0d0d] shadow-2xs'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
           }`}
         >
           <span>All Levels</span>

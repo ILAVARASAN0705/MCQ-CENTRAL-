@@ -236,10 +236,6 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
       setErrorMessage('Please fill in all four options (A, B, C, and D).');
       return;
     }
-    if (!explanation.trim()) {
-      setErrorMessage('Please provide an explanation for the correct answer.');
-      return;
-    }
 
     setIsSubmitting(true);
 
@@ -555,18 +551,17 @@ export const CreateMCQModal: React.FC<CreateMCQModalProps> = ({
                 </div>
               </div>
 
-              {/* 3. Explanation / Rationale */}
+              {/* 3. Explanation / Rationale (Optional) */}
               <div className="space-y-2 pt-2 border-t border-slate-100">
                 <label className="block text-xs font-semibold text-slate-800">
-                  Explanation & Rationale <span className="text-rose-500">*</span>
+                  Explanation <span className="text-slate-400 font-normal">(Optional — shown on flashcard back)</span>
                 </label>
                 <textarea
                   value={explanation}
                   onChange={(e) => setExplanation(e.target.value)}
                   rows={2}
-                  placeholder="Provide authoritative reasoning verifying why the designated option is correct..."
+                  placeholder="Optional explanation for the correct answer..."
                   className="w-full p-3 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 bg-white transition-colors text-slate-900 placeholder:text-slate-400"
-                  required
                 />
               </div>
 

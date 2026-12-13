@@ -1,0 +1,952 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import type {
+  EventActivityLogEntry,
+  ManagedEventItem,
+} from '../components/EventManagementAppView';
+import {
+  diffEventChangedKeys,
+  mergeActivityLogs,
+  rebaseRemoteEventWithLocalDirtyFields,
+  stripUndefinedDeep,
+} from '../utils/eventSyncMerge';
+
+export type EventAccessRole = 'admin' | 'manager' | 'employee';
+export type InvitedRole = 'manager' | 'employee';
+
+export interface EventInviteRecord {
+  code: string;
+  ownerId: string;
+  eventId: string;
+  eventTitle: string;
+  role: InvitedRole;
+  memberName: string;
+  invitedEmail: string;
+  active: boolean;
+  createdAt: string;
+  claimedByUid?: string;
+  claimedAt?: string;
+}
+
+export interface WorkspaceMemberRecord {
+  uid: string;
+  ownerId: string;
+  eventId: string;
+  role: InvitedRole;
+  name: string;
+  email?: string;
+  inviteCode?: string;
+  joinedAt?: string;
+}
+
+export interface JoinedEventRef {
+  id: string;
+  ownerId: string;
+  eventId: string;
+  eventTitle: string;
+  role: InvitedRole;
+  memberName: string;
+  inviteCode?: string;
+  joinedAt?: string;
+}
+
+const DEVICE_ROLE_STORAGE_KEY = 'wesphere_event_device_role_v1';
+const DEVICE_MEMBER_STORAGE_KEY = 'wesphere_event_device_member_v1';
+const ADMIN_PIN_STORAGE_KEY = 'wesphere_event_admin_pin_v1';
+
+const MANAGER_ALLOWED_UPDATE_KEYS = [
+  'tasks',
+  'assignedTasks',
+  'projects',
+  'garageTools',
+  'sessions',
+  'subEvents',
+  'chatNotes',
+  'teamMembers',
+  'activityLogs',
+] as const;
+
+const EMPLOYEE_ALLOWED_UPDATE_KEYS = [
+  'tasks',
+  'garageTools',
+  'teamMembers',
+  'chatNotes',
+  'activityLogs',
+] as const;
+
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateInviteCode(): string {
+  let suffix = '';
+  for (let i = 0; i < 4; i++) {
+    suffix += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+  }
+  return `EVT-${suffix}`;
+}
+
+function sanitizeId(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+}
+
+interface UseEventTeamAccessOptions {
+  activeEvent: ManagedEventItem | undefined;
+  normalizeEvents: (raw: ManagedEventItem[]) => ManagedEventItem[];
+  flushOwnerEventToCloud?: (event: ManagedEventItem) => Promise<void>;
+}
+
+export function useEventTeamAccess({
+  activeEvent,
+  normalizeEvents,
+  flushOwnerEventToCloud,
+}: UseEventTeamAccessOptions) {
+  const [authUser, setAuthUser] = useState<User | null>(() => auth.currentUser);
+  const [authReady, setAuthReady] = useState(false);
+
+  // Owned invites & verified members for current event
+  const [ownedInvites, setOwnedInvites] = useState<EventInviteRecord[]>([]);
+  const [workspaceMembers, setWorkspaceMembers] = useState<
+    WorkspaceMemberRecord[]
+  >([]);
+
+  // Joined shared workspaces & email-preapproved invites for the signed-in user
+  const [joinedEvents, setJoinedEvents] = useState<JoinedEventRef[]>([]);
+  const [pendingEmailInvites, setPendingEmailInvites] = useState<
+    EventInviteRecord[]
+  >([]);
+  const [activeJoinedRef, setActiveJoinedRef] = useState<JoinedEventRef | null>(
+    null
+  );
+  const [sharedEventData, setSharedEventData] =
+    useState<ManagedEventItem | null>(null);
+  const [sharedSyncError, setSharedSyncError] = useState<string | null>(null);
+
+  // URL ?join=CODE detection
+  const [urlJoinCode, setUrlJoinCode] = useState<string>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get('join') || '';
+      return raw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
+    } catch {
+      return '';
+    }
+  });
+
+  // Shared On-Site Device Mode (Role Switcher + Admin PIN)
+  const [deviceRole, setDeviceRole] = useState<EventAccessRole>(() => {
+    try {
+      const saved = localStorage.getItem(DEVICE_ROLE_STORAGE_KEY);
+      if (saved === 'manager' || saved === 'employee' || saved === 'admin') {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'admin';
+  });
+
+  const [deviceMemberName, setDeviceMemberName] = useState<string>(() => {
+    try {
+      return localStorage.getItem(DEVICE_MEMBER_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const [adminPin, setAdminPinState] = useState<string>(() => {
+    try {
+      return localStorage.getItem(ADMIN_PIN_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const sharedWriteTimerRef = useRef<number | null>(null);
+  const latestSharedEventRef = useRef<ManagedEventItem | null>(null);
+  const remoteSharedEventRef = useRef<ManagedEventItem | null>(null);
+  const dirtySharedKeysRef = useRef<Set<string>>(new Set());
+  const pendingSharedLogsRef = useRef<EventActivityLogEntry[]>([]);
+  const isSharedFlushingRef = useRef<boolean>(false);
+  const sharedFlushQueuedRef = useRef<boolean>(false);
+  const activeEventId = activeEvent?.id || '';
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setAuthUser(u);
+      setAuthReady(true);
+      if (!u) {
+        setOwnedInvites([]);
+        setWorkspaceMembers([]);
+        setJoinedEvents([]);
+        setPendingEmailInvites([]);
+        setActiveJoinedRef(null);
+        setSharedEventData(null);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // Persist device-mode settings
+  const updateDeviceRole = useCallback(
+    (nextRole: EventAccessRole, memberName?: string) => {
+      setDeviceRole(nextRole);
+      try {
+        localStorage.setItem(DEVICE_ROLE_STORAGE_KEY, nextRole);
+      } catch {
+        // ignore
+      }
+      if (memberName !== undefined) {
+        setDeviceMemberName(memberName);
+        try {
+          localStorage.setItem(DEVICE_MEMBER_STORAGE_KEY, memberName);
+        } catch {
+          // ignore
+        }
+      }
+    },
+    []
+  );
+
+  const saveAdminPin = useCallback((nextPin: string) => {
+    const clean = nextPin.replace(/\D/g, '').slice(0, 6);
+    setAdminPinState(clean);
+    try {
+      if (clean) {
+        localStorage.setItem(ADMIN_PIN_STORAGE_KEY, clean);
+      } else {
+        localStorage.removeItem(ADMIN_PIN_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const verifyAdminPin = useCallback(
+    (attempt: string): boolean => {
+      if (!adminPin) return true;
+      return attempt.trim() === adminPin;
+    },
+    [adminPin]
+  );
+
+  // Load owner's invites & active members + user's joined events + verified email pre-approvals
+  const refreshAccessDirectory = useCallback(async () => {
+    if (!authReady || !authUser?.uid || authUser.isAnonymous) return;
+    const uid = authUser.uid;
+
+    // 1. Owned invites created by this user
+    try {
+      const invQ = query(
+        collection(db, 'eventInvites'),
+        where('ownerId', '==', uid),
+        limit(30)
+      );
+      const snap = await getDocs(invQ);
+      const list: EventInviteRecord[] = snap.docs
+        .map((d) => d.data() as EventInviteRecord)
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      setOwnedInvites(list);
+    } catch {
+      // Silently tolerate offline cache misses
+    }
+
+    // 2. Members of current owned event
+    if (activeEventId && !activeJoinedRef) {
+      try {
+        const memQ = query(
+          collection(
+            db,
+            'users',
+            uid,
+            'eventWorkspaces',
+            activeEventId,
+            'members'
+          ),
+          limit(50)
+        );
+        const memSnap = await getDocs(memQ);
+        setWorkspaceMembers(
+          memSnap.docs.map((d) => d.data() as WorkspaceMemberRecord)
+        );
+      } catch {
+        setWorkspaceMembers([]);
+      }
+    }
+
+    // 3. Joined shared workspaces for this user
+    let currentJoined: JoinedEventRef[] = [];
+    try {
+      const joinedQ = query(
+        collection(db, 'users', uid, 'joinedEvents'),
+        limit(20)
+      );
+      const joinedSnap = await getDocs(joinedQ);
+      currentJoined = joinedSnap.docs.map((d) => d.data() as JoinedEventRef);
+      setJoinedEvents(currentJoined);
+    } catch {
+      setJoinedEvents([]);
+    }
+
+    // 4. Auto-discover verified-email pre-approved invites (Method 2)
+    if (authUser.email && authUser.emailVerified) {
+      try {
+        const normalizedEmail = authUser.email.trim().toLowerCase();
+        const emailInvQ = query(
+          collection(db, 'eventInvites'),
+          where('invitedEmail', '==', normalizedEmail),
+          limit(15)
+        );
+        const emailSnap = await getDocs(emailInvQ);
+        const joinedKeys = new Set(
+          currentJoined.map((j) => `${j.ownerId}_${j.eventId}`)
+        );
+        const pending = emailSnap.docs
+          .map((d) => d.data() as EventInviteRecord)
+          .filter(
+            (inv) =>
+              inv.active &&
+              inv.ownerId !== uid &&
+              !joinedKeys.has(`${inv.ownerId}_${inv.eventId}`)
+          );
+        setPendingEmailInvites(pending);
+      } catch {
+        setPendingEmailInvites([]);
+      }
+    } else {
+      setPendingEmailInvites([]);
+    }
+  }, [
+    authReady,
+    authUser?.uid,
+    authUser?.isAnonymous,
+    authUser?.email,
+    authUser?.emailVerified,
+    activeEventId,
+    activeJoinedRef,
+  ]);
+
+  useEffect(() => {
+    void refreshAccessDirectory();
+  }, [refreshAccessDirectory]);
+
+  // Real-time listener for the currently opened Shared Workspace (Manager / Employee mode)
+  // Rebases local unsaved dirty fields onto incoming remote snapshots so concurrent edits never overwrite each other
+  useEffect(() => {
+    dirtySharedKeysRef.current.clear();
+    pendingSharedLogsRef.current = [];
+    latestSharedEventRef.current = null;
+    remoteSharedEventRef.current = null;
+
+    if (!authReady || !authUser?.uid || !activeJoinedRef) {
+      setSharedEventData(null);
+      setSharedSyncError(null);
+      return;
+    }
+
+    const { ownerId, eventId } = activeJoinedRef;
+    const path = `users/${ownerId}/eventWorkspaces/${eventId}`;
+    const docRef = doc(db, 'users', ownerId, 'eventWorkspaces', eventId);
+
+    const unsubscribe = onSnapshot(
+      docRef,
+      (snap) => {
+        if (!snap.exists()) {
+          setSharedSyncError('This shared event is no longer available.');
+          return;
+        }
+        const raw = snap.data() as ManagedEventItem;
+        const [normalized] = normalizeEvents([
+          { ...raw, id: raw.id || snap.id },
+        ]);
+        remoteSharedEventRef.current = normalized;
+
+        const rebased =
+          dirtySharedKeysRef.current.size > 0 && latestSharedEventRef.current
+            ? rebaseRemoteEventWithLocalDirtyFields(
+                normalized,
+                latestSharedEventRef.current,
+                dirtySharedKeysRef.current,
+                pendingSharedLogsRef.current
+              )
+            : normalized;
+
+        latestSharedEventRef.current = rebased;
+        setSharedEventData(rebased);
+        setSharedSyncError(null);
+      },
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.GET, path);
+        } catch {
+          setSharedSyncError(
+            'Access revoked or unavailable. Ask the Event Admin for a fresh invite.'
+          );
+        }
+      }
+    );
+
+    return () => {
+      unsubscribe();
+      if (sharedWriteTimerRef.current) {
+        window.clearTimeout(sharedWriteTimerRef.current);
+        sharedWriteTimerRef.current = null;
+      }
+    };
+  }, [authReady, authUser?.uid, activeJoinedRef, normalizeEvents]);
+
+  // Create Invite (Method 1 + Method 2 combined: Join Code + Share Link + optional Email Pre-Approval)
+  const createInvite = useCallback(
+    async (params: {
+      event: ManagedEventItem;
+      role: InvitedRole;
+      memberName?: string;
+      invitedEmail?: string;
+    }): Promise<{
+      success: boolean;
+      invite?: EventInviteRecord;
+      shareUrl?: string;
+      error?: string;
+    }> => {
+      const user = auth.currentUser;
+      if (!user || user.isAnonymous) {
+        return {
+          success: false,
+          error: 'Sign in with Google or Email first to create cloud invites.',
+        };
+      }
+
+      const cleanName = (
+        params.memberName?.trim() ||
+        (params.role === 'manager' ? 'Any Manager' : 'Any Employee')
+      ).slice(0, 120);
+
+      const cleanEmail = (params.invitedEmail || '')
+        .trim()
+        .toLowerCase()
+        .slice(0, 200);
+
+      // Ensure the event workspace exists in Firestore before creating an invite referencing it
+      if (flushOwnerEventToCloud) {
+        await flushOwnerEventToCloud(params.event);
+      }
+
+      const code = generateInviteCode();
+      const record: EventInviteRecord = {
+        code,
+        ownerId: user.uid,
+        eventId: params.event.id,
+        eventTitle: params.event.title.slice(0, 200),
+        role: params.role,
+        memberName: cleanName,
+        invitedEmail: cleanEmail,
+        active: true,
+        createdAt: new Date().toISOString(),
+      };
+
+      const path = `eventInvites/${code}`;
+      try {
+        await setDoc(doc(db, 'eventInvites', code), record);
+        setOwnedInvites((prev) => [record, ...prev]);
+        const shareUrl = `${window.location.origin}/?join=${encodeURIComponent(
+          code
+        )}`;
+        return { success: true, invite: record, shareUrl };
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.CREATE, path);
+        } catch (wrapped) {
+          return {
+            success: false,
+            error:
+              wrapped instanceof Error
+                ? wrapped.message
+                : 'Could not create invite.',
+          };
+        }
+        return { success: false, error: 'Could not create invite.' };
+      }
+    },
+    [flushOwnerEventToCloud]
+  );
+
+  // Toggle invite active/revoked
+  const toggleInviteActive = useCallback(
+    async (invite: EventInviteRecord): Promise<boolean> => {
+      const user = auth.currentUser;
+      if (!user || invite.ownerId !== user.uid) return false;
+      const nextActive = !invite.active;
+      const path = `eventInvites/${invite.code}`;
+      try {
+        await updateDoc(doc(db, 'eventInvites', invite.code), {
+          active: nextActive,
+        });
+        setOwnedInvites((prev) =>
+          prev.map((item) =>
+            item.code === invite.code ? { ...item, active: nextActive } : item
+          )
+        );
+        return true;
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.UPDATE, path);
+        } catch {
+          // handled
+        }
+        return false;
+      }
+    },
+    []
+  );
+
+  // Delete invite completely
+  const deleteInvite = useCallback(
+    async (invite: EventInviteRecord): Promise<boolean> => {
+      const user = auth.currentUser;
+      if (!user || invite.ownerId !== user.uid) return false;
+      const path = `eventInvites/${invite.code}`;
+      try {
+        await deleteDoc(doc(db, 'eventInvites', invite.code));
+        setOwnedInvites((prev) =>
+          prev.filter((item) => item.code !== invite.code)
+        );
+        return true;
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.DELETE, path);
+        } catch {
+          // handled
+        }
+        return false;
+      }
+    },
+    []
+  );
+
+  // Revoke a joined member's live access immediately (Master Gate)
+  const revokeMember = useCallback(
+    async (eventId: string, memberUid: string): Promise<boolean> => {
+      const user = auth.currentUser;
+      if (!user) return false;
+      const path = `users/${user.uid}/eventWorkspaces/${eventId}/members/${memberUid}`;
+      try {
+        await deleteDoc(
+          doc(db, 'users', user.uid, 'eventWorkspaces', eventId, 'members', memberUid)
+        );
+        setWorkspaceMembers((prev) => prev.filter((m) => m.uid !== memberUid));
+        return true;
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.DELETE, path);
+        } catch {
+          // handled
+        }
+        return false;
+      }
+    },
+    []
+  );
+
+  // Join a shared Event Workspace via Invite Code or Pre-Approved Email Invite
+  const joinByCode = useCallback(
+    async (
+      rawCode: string,
+      overrideName?: string
+    ): Promise<{ success: boolean; joined?: JoinedEventRef; error?: string }> => {
+      const user = auth.currentUser;
+      if (!user || user.isAnonymous) {
+        return {
+          success: false,
+          error: 'Please sign in with Google or Email first to join.',
+        };
+      }
+
+      const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      if (!code || code.length > 32) {
+        return { success: false, error: 'Enter a valid invite code (e.g. EVT-8421).' };
+      }
+
+      const invPath = `eventInvites/${code}`;
+      let inviteSnap;
+      try {
+        inviteSnap = await getDoc(doc(db, 'eventInvites', code));
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.GET, invPath);
+        } catch (wrapped) {
+          return {
+            success: false,
+            error:
+              wrapped instanceof Error
+                ? wrapped.message
+                : 'Unable to look up invite code.',
+          };
+        }
+        return { success: false, error: 'Unable to look up invite code.' };
+      }
+
+      if (!inviteSnap.exists()) {
+        return { success: false, error: `Invite code "${code}" was not found.` };
+      }
+
+      const invite = inviteSnap.data() as EventInviteRecord;
+      if (!invite.active) {
+        return {
+          success: false,
+          error: 'This invite code has been deactivated by the Admin.',
+        };
+      }
+
+      if (invite.ownerId === user.uid) {
+        return {
+          success: false,
+          error: 'You are already the Admin owner of this event workspace.',
+        };
+      }
+
+      if (invite.invitedEmail) {
+        const userEmail = (user.email || '').trim().toLowerCase();
+        if (!user.emailVerified || userEmail !== invite.invitedEmail) {
+          return {
+            success: false,
+            error: `This invite is restricted to verified email ${invite.invitedEmail}.`,
+          };
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const isGenericInviteName =
+        invite.memberName === 'Any Manager' ||
+        invite.memberName === 'Any Employee';
+      const memberDisplayName = (
+        overrideName?.trim() ||
+        (!isGenericInviteName ? invite.memberName : '') ||
+        user.displayName ||
+        user.email?.split('@')[0] ||
+        (invite.role === 'manager' ? 'Manager' : 'Employee')
+      ).slice(0, 120);
+
+      // 1. Create verified membership document under the owner's workspace (Master Gate)
+      const memberPath = `users/${invite.ownerId}/eventWorkspaces/${invite.eventId}/members/${user.uid}`;
+      const memberDoc: WorkspaceMemberRecord = {
+        uid: user.uid,
+        ownerId: invite.ownerId,
+        eventId: invite.eventId,
+        role: invite.role,
+        name: memberDisplayName,
+        email: (user.email || '').slice(0, 200),
+        inviteCode: code,
+        joinedAt: nowIso,
+      };
+      try {
+        await setDoc(
+          doc(
+            db,
+            'users',
+            invite.ownerId,
+            'eventWorkspaces',
+            invite.eventId,
+            'members',
+            user.uid
+          ),
+          memberDoc
+        );
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.CREATE, memberPath);
+        } catch (wrapped) {
+          return {
+            success: false,
+            error:
+              wrapped instanceof Error
+                ? wrapped.message
+                : 'Permission denied while joining workspace.',
+          };
+        }
+        return { success: false, error: 'Permission denied while joining workspace.' };
+      }
+
+      // 2. Mark invite as claimed (best-effort)
+      try {
+        await updateDoc(doc(db, 'eventInvites', code), {
+          claimedByUid: user.uid,
+          claimedAt: nowIso,
+        });
+      } catch {
+        // Non-blocking if already claimed by same role invite
+      }
+
+      // 3. Save bookmark in /users/{uid}/joinedEvents/{joinId}
+      const joinId = sanitizeId(`${invite.ownerId}_${invite.eventId}`);
+      const joinedRef: JoinedEventRef = {
+        id: joinId,
+        ownerId: invite.ownerId,
+        eventId: invite.eventId,
+        eventTitle: invite.eventTitle,
+        role: invite.role,
+        memberName: memberDisplayName,
+        inviteCode: code,
+        joinedAt: nowIso,
+      };
+      try {
+        await setDoc(doc(db, 'users', user.uid, 'joinedEvents', joinId), joinedRef);
+      } catch {
+        // Still allow entering joined session
+      }
+
+      setJoinedEvents((prev) => [
+        joinedRef,
+        ...prev.filter((j) => j.id !== joinId),
+      ]);
+      setPendingEmailInvites((prev) => prev.filter((p) => p.code !== code));
+      setActiveJoinedRef(joinedRef);
+      setUrlJoinCode('');
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('join')) {
+          url.searchParams.delete('join');
+          window.history.replaceState({}, '', url.toString());
+        }
+      } catch {
+        // ignore history error
+      }
+
+      return { success: true, joined: joinedRef };
+    },
+    []
+  );
+
+  // Leave a joined shared workspace
+  const leaveJoinedEvent = useCallback(
+    async (joined: JoinedEventRef) => {
+      const user = auth.currentUser;
+      if (!user) return;
+      try {
+        await deleteDoc(doc(db, 'users', user.uid, 'joinedEvents', joined.id));
+      } catch {
+        // ignore
+      }
+      try {
+        await deleteDoc(
+          doc(
+            db,
+            'users',
+            joined.ownerId,
+            'eventWorkspaces',
+            joined.eventId,
+            'members',
+            user.uid
+          )
+        );
+      } catch {
+        // ignore
+      }
+      setJoinedEvents((prev) => prev.filter((j) => j.id !== joined.id));
+      if (activeJoinedRef?.id === joined.id) {
+        setActiveJoinedRef(null);
+        setSharedEventData(null);
+      }
+    },
+    [activeJoinedRef?.id]
+  );
+
+  // Flush ONLY dirty role-allowed keys via updateDoc, merging activityLogs with latest remote state
+  const flushSharedDirtyKeys = useCallback(async () => {
+    if (!activeJoinedRef) return;
+    if (isSharedFlushingRef.current) {
+      sharedFlushQueuedRef.current = true;
+      return;
+    }
+    if (dirtySharedKeysRef.current.size === 0 || !latestSharedEventRef.current) {
+      return;
+    }
+
+    const allowedSet = new Set<string>(
+      activeJoinedRef.role === 'manager'
+        ? MANAGER_ALLOWED_UPDATE_KEYS
+        : EMPLOYEE_ALLOWED_UPDATE_KEYS
+    );
+
+    const keysToFlush = Array.from(dirtySharedKeysRef.current).filter((k) =>
+      allowedSet.has(k)
+    );
+    if (keysToFlush.length === 0) {
+      dirtySharedKeysRef.current.clear();
+      return;
+    }
+
+    isSharedFlushingRef.current = true;
+    const logsToFlush = [...pendingSharedLogsRef.current];
+    const flushedLogIds = new Set(logsToFlush.map((l) => l.id));
+    const currentEv = latestSharedEventRef.current;
+    const cleaned = stripUndefinedDeep(currentEv) as unknown as Record<
+      string,
+      unknown
+    >;
+
+    const patch: Record<string, unknown> = {
+      updatedAt: new Date().toISOString(),
+    };
+    for (const key of keysToFlush) {
+      if (key === 'activityLogs') {
+        patch.activityLogs = stripUndefinedDeep(
+          mergeActivityLogs(
+            logsToFlush.length > 0 ? logsToFlush : currentEv.activityLogs || [],
+            remoteSharedEventRef.current?.activityLogs || []
+          )
+        );
+      } else if (cleaned[key] !== undefined) {
+        patch[key] = cleaned[key];
+      }
+    }
+
+    const { ownerId, eventId } = activeJoinedRef;
+    const path = `users/${ownerId}/eventWorkspaces/${eventId}`;
+
+    try {
+      if (Object.keys(patch).length > 1) {
+        await updateDoc(
+          doc(db, 'users', ownerId, 'eventWorkspaces', eventId),
+          patch
+        );
+      }
+      for (const k of keysToFlush) {
+        dirtySharedKeysRef.current.delete(k);
+      }
+      pendingSharedLogsRef.current = pendingSharedLogsRef.current.filter(
+        (l) => !flushedLogIds.has(l.id)
+      );
+      setSharedSyncError(null);
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      } catch (wrapped) {
+        setSharedSyncError(
+          wrapped instanceof Error
+            ? wrapped.message
+            : 'Update rejected by workspace role permissions.'
+        );
+      }
+    } finally {
+      isSharedFlushingRef.current = false;
+      if (sharedFlushQueuedRef.current) {
+        sharedFlushQueuedRef.current = false;
+        if (dirtySharedKeysRef.current.size > 0) {
+          void flushSharedDirtyKeys();
+        }
+      }
+    }
+  }, [activeJoinedRef]);
+
+  // Role-scoped conflict-safe debounced update to shared EventWorkspace
+  // Sends ONLY the fields actually modified by this user (strictly within Firestore RBAC rules)
+  const commitSharedEvent = useCallback(
+    (
+      nextEvent: ManagedEventItem,
+      changedKeys?: string[],
+      addedLogs?: EventActivityLogEntry[]
+    ) => {
+      if (!activeJoinedRef) return;
+
+      const allowedSet = new Set<string>(
+        activeJoinedRef.role === 'manager'
+          ? MANAGER_ALLOWED_UPDATE_KEYS
+          : EMPLOYEE_ALLOWED_UPDATE_KEYS
+      );
+
+      const detectedKeys =
+        changedKeys && changedKeys.length > 0
+          ? changedKeys.filter((k) => allowedSet.has(k))
+          : diffEventChangedKeys(
+              latestSharedEventRef.current || undefined,
+              nextEvent,
+              allowedSet
+            );
+
+      for (const k of detectedKeys) {
+        dirtySharedKeysRef.current.add(k);
+      }
+
+      if (addedLogs && addedLogs.length > 0) {
+        pendingSharedLogsRef.current = mergeActivityLogs(
+          addedLogs,
+          pendingSharedLogsRef.current
+        );
+      }
+
+      latestSharedEventRef.current = nextEvent;
+      setSharedEventData(nextEvent);
+
+      if (dirtySharedKeysRef.current.size === 0) return;
+
+      if (sharedWriteTimerRef.current) {
+        window.clearTimeout(sharedWriteTimerRef.current);
+      }
+      sharedWriteTimerRef.current = window.setTimeout(() => {
+        sharedWriteTimerRef.current = null;
+        void flushSharedDirtyKeys();
+      }, 450);
+    },
+    [activeJoinedRef, flushSharedDirtyKeys]
+  );
+
+  // Effective role: Joined cloud membership role takes precedence; otherwise shared-device role on owned workspace
+  const effectiveRole: EventAccessRole = activeJoinedRef
+    ? activeJoinedRef.role
+    : deviceRole;
+
+  const activeMemberLabel = activeJoinedRef
+    ? activeJoinedRef.memberName
+    : deviceRole === 'admin'
+    ? 'Admin'
+    : deviceMemberName ||
+      (deviceRole === 'manager' ? 'Manager' : 'Employee');
+
+  const isJoinedSharedSession = Boolean(activeJoinedRef);
+
+  return {
+    authUser,
+    isCloudSignedIn: Boolean(authUser && !authUser.isAnonymous),
+    effectiveRole,
+    activeMemberLabel,
+    isJoinedSharedSession,
+    activeJoinedRef,
+    setActiveJoinedRef,
+    sharedEventData,
+    sharedSyncError,
+    commitSharedEvent,
+    ownedInvites,
+    workspaceMembers,
+    joinedEvents,
+    pendingEmailInvites,
+    urlJoinCode,
+    clearUrlJoinCode: () => setUrlJoinCode(''),
+    createInvite,
+    toggleInviteActive,
+    deleteInvite,
+    revokeMember,
+    joinByCode,
+    leaveJoinedEvent,
+    refreshAccessDirectory,
+    // Shared-Device Mode + Admin PIN
+    deviceRole,
+    deviceMemberName,
+    updateDeviceRole,
+    adminPin,
+    hasAdminPin: Boolean(adminPin),
+    saveAdminPin,
+    verifyAdminPin,
+  };
+}

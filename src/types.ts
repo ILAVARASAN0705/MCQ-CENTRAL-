@@ -121,9 +121,15 @@ export interface CollectionCategory {
   isSystem?: boolean;
 }
 
-export type ViewTab = 'feed' | 'bookmarks' | 'my-created' | 'leaderboard' | 'topics' | 'profile' | 'academy-insights' | 'academy-tests' | 'academy-students' | 'academy-batches' | 'collection';
+export type ViewTab = 'home' | 'calendar' | 'doc-store' | 'project-hub' | 'click-app' | 'event-management' | 'feed' | 'flashcards' | 'mindmap' | 'bookmarks' | 'my-created' | 'leaderboard' | 'topics' | 'profile' | 'academy-insights' | 'academy-tests' | 'academy-students' | 'academy-batches' | 'collection';
 
 export type AppThemeLayout = 'desk' | 'telegram';
+
+export type SmoothBackgroundTheme = 'whatsapp' | 'telegram';
+
+export type GlassAtmosphere = 'mist' | 'sage' | 'sand' | 'obsidian';
+
+export type GlassClarity = 'clear' | 'balanced' | 'high-contrast';
 
 export type AppMode = 'aspirant' | 'academy';
 

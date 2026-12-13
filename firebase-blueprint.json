@@ -61,8 +61,10 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "description": "User UID" },
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
         "name": { "type": "string", "description": "Display name" },
         "handle": { "type": "string", "description": "Unique username handle" },
+        "email": { "type": "string", "description": "Private account email address" },
         "bio": { "type": "string", "description": "Study bio and objective" },
         "avatarColor": { "type": "string", "description": "Tailwind color class for avatar" },
         "examFocus": { "type": "string", "description": "Target exam" },
@@ -70,9 +72,10 @@
         "institution": { "type": "string", "description": "Current college or coaching institute" },
         "rankGoal": { "type": "string", "description": "Target All India Rank goal" },
         "streakDays": { "type": "number", "description": "Consecutive days study streak" },
-        "joinedDate": { "type": "string", "description": "Account creation month/year" }
+        "joinedDate": { "type": "string", "description": "Account creation month/year" },
+        "updatedAt": { "type": "string", "description": "Last profile sync timestamp" }
       },
-      "required": ["id", "name", "handle"]
+      "required": ["name", "handle"]
     },
     "Comment": {
       "title": "Comment",
@@ -88,6 +91,113 @@
         "createdAt": { "type": "string", "description": "Timestamp" }
       },
       "required": ["mcqId", "authorId", "text"]
+    },
+    "EventWorkspace": {
+      "title": "EventWorkspace",
+      "description": "Real-time synced Event Management workspace containing schedules, upcoming events, tasks, projects, teams, garage tools, guests, budget, venues, and channel notes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique event workspace identifier" },
+        "ownerId": { "type": "string", "description": "Firebase Auth UID of the workspace owner" },
+        "title": { "type": "string", "description": "Event name" },
+        "subtitle": { "type": "string", "description": "Short event tagline" },
+        "category": { "type": "string", "description": "Event category (Wedding, Conference, Reception, Corporate, Concert & Show, Workshop)" },
+        "status": { "type": "string", "enum": ["Upcoming", "Live", "Completed", "Draft"], "description": "Lifecycle status" },
+        "date": { "type": "string", "description": "Primary event date" },
+        "startTime": { "type": "string", "description": "Event start time" },
+        "endTime": { "type": "string", "description": "Event end time" },
+        "venueName": { "type": "string", "description": "Primary venue name" },
+        "addressOrLink": { "type": "string", "description": "Venue address or link" },
+        "organizer": { "type": "string", "description": "Lead organizer name" },
+        "totalCapacity": { "type": "number", "description": "Total guest capacity" },
+        "totalBudgetLimit": { "type": "number", "description": "Planned event budget cap" },
+        "sessions": { "type": "array", "description": "Calendar schedule sessions" },
+        "guests": { "type": "array", "description": "Guest RSVP attendees" },
+        "budgetItems": { "type": "array", "description": "Budget line items and vendor payments" },
+        "tasks": { "type": "array", "description": "Event checklist items" },
+        "assignedTasks": { "type": "array", "description": "Assigned tasks channel items" },
+        "projects": { "type": "array", "description": "Event projects with assigned managers and workers" },
+        "teamMembers": { "type": "array", "description": "Categorized Managers, Workers, and custom team members" },
+        "teamCategories": { "type": "array", "description": "Custom and default team category labels" },
+        "garageTools": { "type": "array", "description": "Garage tools and equipment inventory" },
+        "venues": { "type": "array", "description": "Venue bookings and shortlist" },
+        "subEvents": { "type": "array", "description": "Upcoming events with date, start time, place, and confirmation status" },
+        "chatNotes": { "type": "array", "description": "Channel chat messages and automated team assignment notices" },
+        "activityLogs": { "type": "array", "description": "Chronological audit log of Event Management changes (project assignments, checklist completions, task updates, team/garage/budget/guest edits) capped at 200 entries" },
+        "createdAt": { "type": "string", "description": "Workspace creation timestamp" },
+        "updatedAt": { "type": "string", "description": "Last cloud sync ISO timestamp" }
+      },
+      "required": ["id", "ownerId", "title", "status"]
+    },
+    "MiniAppSyncDoc": {
+      "title": "MiniAppSyncDoc",
+      "description": "Owner-scoped cloud sync state for WeSphere mini-apps (Smart Calendar events, Notes Studio notes/folders, and Document Store metadata)",
+      "type": "object",
+      "properties": {
+        "appId": {
+          "type": "string",
+          "enum": ["calendar", "notes", "docs"],
+          "description": "Mini-app identifier"
+        },
+        "ownerId": { "type": "string", "description": "Firebase Auth UID of the owner" },
+        "events": { "type": "array", "description": "Smart Calendar events list (appId=calendar)" },
+        "notes": { "type": "array", "description": "Notes Studio notes list without binary sketch blobs (appId=notes)" },
+        "folders": { "type": "array", "description": "Notes Studio folders list (appId=notes)" },
+        "docs": { "type": "array", "description": "Document Store file metadata list without binary dataUrls (appId=docs)" },
+        "updatedAt": { "type": "string", "description": "Last cloud sync ISO timestamp" }
+      },
+      "required": ["appId", "ownerId"]
+    },
+    "EventWorkspaceMember": {
+      "title": "EventWorkspaceMember",
+      "description": "Verified Manager or Employee membership record granting role-scoped access to a shared EventWorkspace",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Firebase Auth UID of the member" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Workspace owner UID" },
+        "eventId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Target EventWorkspace ID" },
+        "role": { "type": "string", "enum": ["manager", "employee"], "description": "Verified workspace access role" },
+        "name": { "type": "string", "maxLength": 120, "description": "Display name of the team member" },
+        "email": { "type": "string", "maxLength": 200, "description": "Member email address" },
+        "inviteCode": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Invite code used to join" },
+        "joinedAt": { "type": "string", "maxLength": 60, "description": "ISO timestamp when member joined" }
+      },
+      "required": ["uid", "ownerId", "eventId", "role", "name"]
+    },
+    "EventInvite": {
+      "title": "EventInvite",
+      "description": "Shareable invite code or email pre-approval created by a workspace Admin for a Manager or Employee",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Unique invite code (document ID)" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Workspace owner UID" },
+        "eventId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "EventWorkspace ID" },
+        "eventTitle": { "type": "string", "maxLength": 200, "description": "Display title of the event" },
+        "role": { "type": "string", "enum": ["manager", "employee"], "description": "Assigned role on join" },
+        "memberName": { "type": "string", "maxLength": 120, "description": "Assigned team member name" },
+        "invitedEmail": { "type": "string", "maxLength": 200, "description": "Optional lowercase email for pre-approval" },
+        "active": { "type": "boolean", "description": "Whether this invite can currently be claimed" },
+        "createdAt": { "type": "string", "maxLength": 60, "description": "ISO creation timestamp" },
+        "claimedByUid": { "type": "string", "maxLength": 128, "description": "UID that claimed the invite" },
+        "claimedAt": { "type": "string", "maxLength": 60, "description": "ISO claim timestamp" }
+      },
+      "required": ["code", "ownerId", "eventId", "eventTitle", "role", "memberName", "active"]
+    },
+    "JoinedEventRef": {
+      "title": "JoinedEventRef",
+      "description": "User-scoped bookmark of a shared EventWorkspace joined as Manager or Employee",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Composite bookmark ID" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Shared workspace owner UID" },
+        "eventId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Shared EventWorkspace ID" },
+        "eventTitle": { "type": "string", "maxLength": 200, "description": "Event title" },
+        "role": { "type": "string", "enum": ["manager", "employee"], "description": "Joined role" },
+        "memberName": { "type": "string", "maxLength": 120, "description": "Member display name" },
+        "inviteCode": { "type": "string", "maxLength": 32, "description": "Invite code used" },
+        "joinedAt": { "type": "string", "maxLength": 60, "description": "ISO join timestamp" }
+      },
+      "required": ["id", "ownerId", "eventId", "eventTitle", "role", "memberName"]
     }
   },
   "firestore": {
@@ -105,7 +215,7 @@
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Public user profiles and aspirant achievement data"
+      "description": "Private user profiles and aspirant achievement data"
     },
     "/users/{userId}/bookmarks/{mcqId}": {
       "schema": {
@@ -119,6 +229,26 @@
         "required": ["mcqId"]
       },
       "description": "Private bookmark collection for an aspirant"
+    },
+    "/users/{userId}/eventWorkspaces/{eventId}": {
+      "schema": { "$ref": "#/entities/EventWorkspace" },
+      "description": "Event Management workspaces owned by userId with Master-Gate Manager/Employee collaboration"
+    },
+    "/users/{userId}/eventWorkspaces/{eventId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/EventWorkspaceMember" },
+      "description": "Verified Manager and Employee membership records for an EventWorkspace"
+    },
+    "/users/{userId}/joinedEvents/{joinId}": {
+      "schema": { "$ref": "#/entities/JoinedEventRef" },
+      "description": "Private index of shared EventWorkspaces joined by userId"
+    },
+    "/users/{userId}/miniApps/{appId}": {
+      "schema": { "$ref": "#/entities/MiniAppSyncDoc" },
+      "description": "Owner-scoped unified cloud sync documents for Smart Calendar, Notes Studio, and Document Store metadata"
+    },
+    "/eventInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/EventInvite" },
+      "description": "Shareable invite codes and verified-email pre-approvals for joining EventWorkspaces"
     }
   }
 }

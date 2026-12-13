@@ -6,14 +6,109 @@ import {
   MessageSquare,
   Palette,
   Layers,
-  Info,
-  SlidersHorizontal,
   Plus,
   Search,
   Trash2,
-  BookOpen,
+  Store,
+  FolderArchive,
+  Globe,
+  Briefcase,
+  LayoutGrid,
+  FolderKanban,
+  MousePointerClick,
+  CalendarDays,
+  ArrowUpRight,
+  Moon,
+  Sun,
+  Sparkles,
 } from 'lucide-react';
 import { useMCQ } from '../context/MCQContext';
+import { GlassAtmosphere, GlassClarity, ViewTab } from '../types';
+
+type AppTier = 'normal' | 'business';
+
+interface StoreCatalogItem {
+  id: string;
+  name: string;
+  subtitle: string;
+  category: string;
+  tier: AppTier;
+  iconName: string;
+  launchView?: ViewTab;
+  isCustom?: boolean;
+}
+
+const STORE_FEATURE_CATALOG: StoreCatalogItem[] = [
+  {
+    id: 'project-hub',
+    name: 'Project Hub',
+    subtitle: 'Projects, Kanban board, milestones, checklists, team, time & reports',
+    category: 'Project Management',
+    tier: 'business',
+    iconName: 'project-hub',
+    launchView: 'project-hub',
+  },
+  {
+    id: 'click-app',
+    name: 'Click',
+    subtitle: 'Add multiple links and auto-open in browser on a timer',
+    category: 'Business Automation',
+    tier: 'business',
+    iconName: 'click',
+    launchView: 'click-app',
+  },
+  {
+    id: 'event-management',
+    name: 'Event Management App',
+    subtitle: 'Events, RSVP guest list, QR check-in, run-of-show, ticket tiers & vendor budget',
+    category: 'Events & Operations',
+    tier: 'business',
+    iconName: 'event-management',
+    launchView: 'event-management',
+  },
+  {
+    id: 'doc-store',
+    name: 'Document Store',
+    subtitle: 'Upload and download personal documents anytime',
+    category: 'Storage',
+    tier: 'normal',
+    iconName: 'folder',
+    launchView: 'doc-store',
+  },
+  {
+    id: 'mcq-central',
+    name: 'MCQ Central',
+    subtitle: 'Quizzes, flashcards, mindmap & leaderboard',
+    category: 'Learning',
+    tier: 'normal',
+    iconName: 'mcq',
+    launchView: 'feed',
+  },
+  {
+    id: 'study-channels',
+    name: 'Peer Channels',
+    subtitle: 'Community posts and peer discussions',
+    category: 'Community',
+    tier: 'normal',
+    iconName: 'message',
+  },
+  {
+    id: 'current-affairs',
+    name: 'Daily Brief',
+    subtitle: 'Daily updates and highlights digest',
+    category: 'Digest',
+    tier: 'normal',
+    iconName: 'globe',
+  },
+  {
+    id: 'career-portal',
+    name: 'Career & Jobs',
+    subtitle: 'Opportunities, dates and trackers',
+    category: 'Career',
+    tier: 'normal',
+    iconName: 'briefcase',
+  },
+];
 
 export const SettingsModal: React.FC = () => {
   const {
@@ -23,493 +118,570 @@ export const SettingsModal: React.FC = () => {
     setSettingsActiveTab,
     themeLayout,
     setThemeLayout,
-    telegramWallpaper,
-    setTelegramWallpaper,
-    interestedTopics,
-    toggleInterestedTopic,
-    setInterestedTopics,
-    addCustomTopic,
-    removeCustomTopic,
-    allAvailableTopics,
-    feedPreferenceMode,
-    setFeedPreferenceMode,
+    glassAtmosphere,
+    setGlassAtmosphere,
+    glassClarity,
+    setGlassClarity,
+    installedStoreFeatures,
+    toggleStoreFeature,
+    customMiniApps,
+    addCustomMiniApp,
+    removeCustomMiniApp,
+    setCurrentView,
   } = useMCQ();
 
-  const [newTopicName, setNewTopicName] = useState('');
-  const [topicSearch, setTopicSearch] = useState('');
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [storeSearch, setStoreSearch] = useState('');
+  const [storeTierFilter, setStoreTierFilter] = useState<'all' | AppTier>('all');
+  const [showCustomAppForm, setShowCustomAppForm] = useState(false);
+  const [newStoreAppName, setNewStoreAppName] = useState('');
+  const [newStoreAppSubtitle, setNewStoreAppSubtitle] = useState('');
+  const [newStoreAppTier, setNewStoreAppTier] = useState<AppTier>('normal');
 
   if (!isSettingsModalOpen) return null;
 
-  const wallpapers = [
-    { id: 'blue-doodle', name: 'Telegram Classic Blue', color: '#2A87E4', border: 'border-blue-300' },
-    { id: 'green-doodle', name: 'Telegram Classic Green Doodle', color: '#7db982', border: 'border-emerald-300' },
-    { id: 'teal-doodle', name: 'Dark Teal Study Doodle', color: '#1a4332', border: 'border-emerald-700' },
-    { id: 'slate-doodle', name: 'Midnight Charcoal', color: '#1e293b', border: 'border-slate-600' },
-    { id: 'cream-doodle', name: 'Warm Cream Paper', color: '#eae5d9', border: 'border-amber-300' },
+  const activeTab: 'store' | 'display' = settingsActiveTab === 'store' ? 'store' : 'display';
+
+  const allStoreItems: StoreCatalogItem[] = [
+    ...STORE_FEATURE_CATALOG.map((item) => ({ ...item, isCustom: false })),
+    ...customMiniApps.map((item) => ({
+      ...item,
+      tier: item.tier || 'normal',
+      isCustom: true,
+    })),
   ];
 
-  const handleAddCustomTopic = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = newTopicName.trim();
-    if (!trimmed) return;
-    addCustomTopic(trimmed, true);
-    setFeedPreferenceMode('interests');
-    setNewTopicName('');
-    setSavedNotice(`Topic "${trimmed}" created and saved to your Feed Interests.`);
-    setTimeout(() => setSavedNotice(null), 3500);
-  };
-
-  const filteredTopics = allAvailableTopics.filter((item) => {
-    if (!topicSearch.trim()) return true;
-    const q = topicSearch.toLowerCase();
+  const filteredStoreItems = allStoreItems.filter((item) => {
+    if (storeTierFilter !== 'all' && item.tier !== storeTierFilter) return false;
+    if (!storeSearch.trim()) return true;
+    const q = storeSearch.toLowerCase();
     return (
       item.name.toLowerCase().includes(q) ||
+      item.subtitle.toLowerCase().includes(q) ||
       item.category.toLowerCase().includes(q)
     );
   });
 
+  const normalStoreItems = filteredStoreItems.filter((item) => item.tier === 'normal');
+  const businessStoreItems = filteredStoreItems.filter((item) => item.tier === 'business');
+
+  const renderStoreIcon = (iconName: string) => {
+    switch (iconName) {
+      case 'project-hub':
+        return <FolderKanban className="w-4 h-4" />;
+      case 'click':
+        return <MousePointerClick className="w-4 h-4" />;
+      case 'event-management':
+        return <CalendarDays className="w-4 h-4" />;
+      case 'folder':
+        return <FolderArchive className="w-4 h-4" />;
+      case 'mcq':
+        return <Layers className="w-4 h-4" />;
+      case 'message':
+        return <MessageSquare className="w-4 h-4" />;
+      case 'globe':
+        return <Globe className="w-4 h-4" />;
+      case 'briefcase':
+        return <Briefcase className="w-4 h-4" />;
+      default:
+        return <LayoutGrid className="w-4 h-4" />;
+    }
+  };
+
+  const handleCreateCustomApp = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newStoreAppName.trim()) return;
+    addCustomMiniApp(
+      newStoreAppName,
+      newStoreAppSubtitle,
+      newStoreAppTier === 'business' ? 'Business' : 'Personal',
+      newStoreAppTier
+    );
+    setNewStoreAppName('');
+    setNewStoreAppSubtitle('');
+    setNewStoreAppTier('normal');
+    setShowCustomAppForm(false);
+  };
+
+  const renderStoreRow = (feature: StoreCatalogItem) => {
+    const isAdded = installedStoreFeatures.includes(feature.id);
+    const isBusiness = feature.tier === 'business';
+    return (
+      <div
+        key={feature.id}
+        className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
+      >
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+              isBusiness
+                ? 'bg-blue-600 text-white'
+                : isAdded
+                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                : 'glass-inset text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {renderStoreIcon(feature.iconName)}
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+              {feature.name}
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              {feature.subtitle}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {feature.launchView && (
+            <button
+              type="button"
+              onClick={() => {
+                const target = feature.launchView;
+                if (!target) return;
+                setIsSettingsModalOpen(false);
+                setCurrentView(target);
+              }}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/10 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <span>Open</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
+          )}
+
+          {feature.isCustom && (
+            <button
+              type="button"
+              onClick={() => removeCustomMiniApp(feature.id)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50/80 dark:hover:bg-red-500/15 cursor-pointer"
+              title="Delete"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => toggleStoreFeature(feature.id)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              isAdded
+                ? 'glass-inset hover:bg-white/80 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200'
+                : isBusiness
+                ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                : 'bg-slate-900 dark:bg-white hover:bg-black dark:hover:bg-slate-200 text-white dark:text-slate-900'
+            }`}
+          >
+            {isAdded ? 'Added' : 'Add'}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md flex items-center justify-center p-4"
       onClick={() => setIsSettingsModalOpen(false)}
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-150"
+        className="glass-modal rounded-3xl w-full max-w-lg overflow-hidden flex flex-col max-h-[85vh] text-slate-900 dark:text-slate-100"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold">
-              <SlidersHorizontal className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm sm:text-base font-bold text-slate-900">
-                Platform Settings & Topic Interests
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                Manage your personalized topic feed, create custom topics, and configure display layout
-              </p>
-            </div>
+        {/* Minimal Header */}
+        <div className="px-5 py-4 flex items-center justify-between border-b border-slate-200/60 dark:border-white/10 shrink-0">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 leading-tight">
+              MCQ Central Settings
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Study layout, display &amp; apps
+            </p>
           </div>
-
           <button
+            type="button"
             onClick={() => setIsSettingsModalOpen(false)}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+            aria-label="Close settings"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/60 dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="px-5 pt-3 bg-slate-50 border-b border-slate-200 flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setSettingsActiveTab('interests')}
-            className={`px-3.5 py-2 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 -mb-px ${
-              settingsActiveTab === 'interests'
-                ? 'border-blue-600 text-blue-600 bg-white rounded-t-lg'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>Feed & Topic Interests</span>
-            <span className="ml-1 px-1.5 py-0.2 rounded-full bg-blue-50 text-blue-700 font-mono text-[10px]">
-              {interestedTopics.length}
-            </span>
-          </button>
-
+        {/* Clean 2-Tab Switcher (Display & App Store) */}
+        <div className="px-5 pt-2 border-b border-slate-200/70 dark:border-white/10 flex items-center gap-6 shrink-0">
           <button
             type="button"
             onClick={() => setSettingsActiveTab('display')}
-            className={`px-3.5 py-2 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 -mb-px ${
-              settingsActiveTab === 'display'
-                ? 'border-blue-600 text-blue-600 bg-white rounded-t-lg'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
+            className={`pb-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 -mb-px cursor-pointer whitespace-nowrap ${
+              activeTab === 'display'
+                ? 'border-slate-900 dark:border-white text-slate-900 dark:text-white'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
             }`}
           >
             <Palette className="w-3.5 h-3.5" />
-            <span>Display & View Layout</span>
+            <span>Display</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSettingsActiveTab('store')}
+            className={`pb-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 -mb-px cursor-pointer whitespace-nowrap ${
+              activeTab === 'store'
+                ? 'border-slate-900 dark:border-white text-slate-900 dark:text-white'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+            }`}
+          >
+            <Store className="w-3.5 h-3.5" />
+            <span>App Store</span>
           </button>
         </div>
 
-        {/* Modal Body */}
-        <div className="p-5 overflow-y-auto flex-1 space-y-5 bg-white">
-          {settingsActiveTab === 'interests' ? (
-            <>
-              {/* 1. Feed Mode Preference */}
-              <div className="space-y-2">
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 font-mono">
-                  User Feed Mode (Based on Interests):
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setFeedPreferenceMode('interests')}
-                    className={`p-3.5 rounded-xl border text-left transition-all flex items-start justify-between gap-2 ${
-                      feedPreferenceMode === 'interests'
-                        ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-500/20 shadow-2xs'
-                        : 'border-slate-200 hover:border-slate-300 bg-white'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs sm:text-sm font-bold text-slate-900">
-                          My Topic Interests Feed
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                        Delivers MCQs to your feed based on your chosen & custom-created topics ({interestedTopics.length} selected).
-                      </p>
-                    </div>
-                    {feedPreferenceMode === 'interests' && (
-                      <span className="text-[10px] font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0">
-                        <Check className="w-3 h-3 stroke-[3]" /> Active
-                      </span>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setFeedPreferenceMode('all')}
-                    className={`p-3.5 rounded-xl border text-left transition-all flex items-start justify-between gap-2 ${
-                      feedPreferenceMode === 'all'
-                        ? 'border-slate-900 bg-slate-50 ring-2 ring-slate-900/10 shadow-2xs'
-                        : 'border-slate-200 hover:border-slate-300 bg-white'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs sm:text-sm font-bold text-slate-900">
-                          All Global Topics Feed
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                        Shows all questions from every topic across the platform without restricting by topic interest.
-                      </p>
-                    </div>
-                    {feedPreferenceMode === 'all' && (
-                      <span className="text-[10px] font-bold text-slate-800 bg-slate-200 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0">
-                        <Check className="w-3 h-3 stroke-[3]" /> Active
-                      </span>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {/* 2. Create Custom Topic in Settings */}
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-900 uppercase tracking-wider font-mono flex items-center gap-1.5">
-                    <Plus className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Create & Save Your Own Topic</span>
-                  </label>
-                  <span className="text-[11px] text-slate-500">
-                    Saved in Settings & Question Creator
-                  </span>
-                </div>
-
-                <form onSubmit={handleAddCustomTopic} className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="text"
-                    value={newTopicName}
-                    onChange={(e) => setNewTopicName(e.target.value)}
-                    placeholder="Enter a new topic name (e.g. Cybersecurity, Macroeconomics, Human Anatomy)..."
-                    className="flex-1 px-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!newTopicName.trim()}
-                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add & Save Topic</span>
-                  </button>
-                </form>
-
-                {savedNotice && (
-                  <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5 font-medium">
-                    <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>{savedNotice}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* 3. Choose Pre-Created & Custom Topics */}
-              <div className="space-y-3 pt-1">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 font-mono">
-                      Select Topics for Your Feed ({interestedTopics.length} Selected)
-                    </label>
-                    <p className="text-[11px] text-slate-500">
-                      Click any pre-created or custom topic below to include or remove it from your feed
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInterestedTopics(allAvailableTopics.map((t) => t.name));
-                        setFeedPreferenceMode('interests');
-                      }}
-                      className="text-xs font-semibold text-blue-600 hover:text-blue-800 px-2 py-1 rounded hover:bg-blue-50 transition-colors"
-                    >
-                      Select All
-                    </button>
-                    {interestedTopics.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setInterestedTopics([])}
-                        className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100 transition-colors"
-                      >
-                        Clear All
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Search topics */}
-                <div className="relative">
+        {/* Clean Content Area */}
+        <div className="p-5 overflow-y-auto flex-1">
+          {activeTab === 'store' && (
+            <div className="space-y-4">
+              {/* Search + Compact Custom Button */}
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
-                    value={topicSearch}
-                    onChange={(e) => setTopicSearch(e.target.value)}
-                    placeholder="Filter topics by name or category..."
-                    className="w-full pl-8 pr-8 py-1.5 text-xs bg-slate-50 rounded-lg border border-slate-200 focus:outline-none focus:bg-white focus:border-slate-400 text-slate-800"
+                    value={storeSearch}
+                    onChange={(e) => setStoreSearch(e.target.value)}
+                    placeholder="Search apps..."
+                    className="w-full pl-8 pr-7 py-2 text-xs glass-inset rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/40 text-slate-900 dark:text-slate-100 placeholder-slate-400"
                   />
-                  {topicSearch && (
+                  {storeSearch && (
                     <button
                       type="button"
-                      onClick={() => setTopicSearch('')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      onClick={() => setStoreSearch('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
 
-                {/* Topic Checkboxes Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1">
-                  {filteredTopics.map((topic) => {
-                    const isSelected = interestedTopics.some(
-                      (t) => t.toLowerCase() === topic.name.toLowerCase()
-                    );
-                    return (
-                      <div
-                        key={topic.name}
-                        onClick={() => {
-                          toggleInterestedTopic(topic.name);
-                          if (!isSelected && feedPreferenceMode === 'all') {
-                            setFeedPreferenceMode('interests');
-                          }
-                        }}
-                        className={`cursor-pointer p-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2.5 ${
-                          isSelected
-                            ? 'bg-blue-50/70 border-blue-600 ring-1 ring-blue-600/20 shadow-2xs'
-                            : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                <button
+                  type="button"
+                  onClick={() => setShowCustomAppForm((v) => !v)}
+                  className="px-3 py-2 rounded-xl glass-inset hover:bg-white/80 dark:hover:bg-white/12 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Custom</span>
+                </button>
+              </div>
+
+              {/* Tier Filter Control */}
+              <div className="inline-flex items-center gap-1 p-1 rounded-lg glass-inset">
+                {(
+                  [
+                    { id: 'all', label: 'All Apps' },
+                    { id: 'normal', label: 'Normal Apps' },
+                    { id: 'business', label: 'Business Apps' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStoreTierFilter(tab.id)}
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      storeTierFilter === tab.id
+                        ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Collapsible Create Custom Mini-App Form */}
+              {showCustomAppForm && (
+                <form
+                  onSubmit={handleCreateCustomApp}
+                  className="p-3.5 rounded-xl glass-inset space-y-2.5"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={newStoreAppName}
+                      onChange={(e) => setNewStoreAppName(e.target.value)}
+                      placeholder="App name..."
+                      className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-slate-400"
+                      autoFocus
+                    />
+                    <input
+                      type="text"
+                      value={newStoreAppSubtitle}
+                      onChange={(e) => setNewStoreAppSubtitle(e.target.value)}
+                      placeholder="Short note (optional)"
+                      className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-slate-400"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-white border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => setNewStoreAppTier('normal')}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                          newStoreAppTier === 'normal'
+                            ? 'bg-slate-900 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                          <div
-                            className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border transition-colors ${
-                              isSelected
-                                ? 'bg-blue-600 border-blue-600 text-white'
-                                : 'border-slate-300 bg-white'
-                            }`}
-                          >
-                            {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-semibold text-slate-900 truncate">
-                              {topic.name}
-                            </div>
-                            <div className="text-[10px] text-slate-500 flex items-center gap-1.5 mt-0.5">
-                              <span className="truncate">{topic.category}</span>
-                              <span>·</span>
-                              <span className="font-mono">{topic.count} MCQs</span>
-                              {topic.isCustom && (
-                                <span className="px-1.5 py-0.2 rounded bg-slate-900 text-white text-[9px] font-mono">
-                                  Custom
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
+                        Normal App
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNewStoreAppTier('business')}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                          newStoreAppTier === 'business'
+                            ? 'bg-blue-600 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Business App
+                      </button>
+                    </div>
 
-                        {topic.isCustom && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              removeCustomTopic(topic.name);
-                            }}
-                            className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-rose-50 transition-colors shrink-0"
-                            title="Delete custom topic"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowCustomAppForm(false)}
+                        className="px-2.5 py-1 text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={!newStoreAppName.trim()}
+                        className="px-3 py-1 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                      >
+                        Create &amp; Add
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
+
+              {/* Grouped Store Sections: Business Apps & Normal Apps */}
+              {businessStoreItems.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-blue-700">Business Apps</span>
+                    <span className="text-[11px] text-slate-500">
+                      Pro Suite · Free early access
+                    </span>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {businessStoreItems.map(renderStoreRow)}
+                  </div>
                 </div>
-              </div>
-            </>
-          ) : (
-            <>
-              {/* Display & View Layout Tab */}
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2 font-mono">
-                  Page View Layout:
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Option 1: Standard Modern Study Desk */}
-                  <button
-                    type="button"
-                    onClick={() => setThemeLayout('desk')}
-                    className={`p-3.5 rounded-xl border text-left transition-all relative overflow-hidden flex flex-col justify-between ${
-                      themeLayout === 'desk'
-                        ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-500 shadow-sm'
-                        : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/60 bg-white'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center">
-                          <Monitor className="w-4 h-4" />
-                        </div>
-                        {themeLayout === 'desk' && (
-                          <span className="text-[10px] font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded-md flex items-center gap-1">
-                            <Check className="w-3 h-3 stroke-[3]" /> Active
-                          </span>
-                        )}
-                      </div>
-                      <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                        Modern Study Desk
-                      </h4>
-                      <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
-                        Classic 3-column academic feed with student banner, topic filters, and diagnostic analytics.
-                      </p>
-                    </div>
+              )}
 
-                    <div className="mt-3 pt-2 border-t border-slate-200/60 flex items-center gap-1 opacity-70">
-                      <div className="w-4 h-7 bg-slate-300 rounded-xs" />
-                      <div className="flex-1 h-7 bg-[#2A87E4] rounded-xs" />
-                      <div className="w-5 h-7 bg-slate-300 rounded-xs" />
-                    </div>
-                  </button>
-
-                  {/* Option 2: Telegram Web Channel View */}
-                  <button
-                    type="button"
-                    onClick={() => setThemeLayout('telegram')}
-                    className={`p-3.5 rounded-xl border text-left transition-all relative overflow-hidden flex flex-col justify-between ${
-                      themeLayout === 'telegram'
-                        ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-500 shadow-sm'
-                        : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50/60 bg-white'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="w-8 h-8 rounded-lg bg-[#2A87E4] text-white flex items-center justify-center shadow-xs">
-                          <MessageSquare className="w-4 h-4" />
-                        </div>
-                        {themeLayout === 'telegram' && (
-                          <span className="text-[10px] font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded-md flex items-center gap-1">
-                            <Check className="w-3 h-3 stroke-[3]" /> Active
-                          </span>
-                        )}
-                      </div>
-                      <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                        Telegram Web View
-                      </h4>
-                      <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
-                        Interactive channel layout with customizable chat wallpaper, topic sidebar, and quiz bubbles.
-                      </p>
-                    </div>
-
-                    <div className="mt-3 pt-2 border-t border-slate-200/60 flex items-center gap-1 opacity-80">
-                      <div className="w-7 h-7 bg-white border border-slate-300 rounded-xs" />
-                      <div className="flex-1 h-7 bg-[#2A87E4] rounded-xs flex items-center justify-center p-0.5">
-                        <div className="w-3/4 h-4 bg-white rounded-xs" />
-                      </div>
-                    </div>
-                  </button>
+              {normalStoreItems.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-slate-100 first:pt-0 first:border-t-0">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-800">Normal Apps</span>
+                    <span className="text-[11px] text-slate-500">Free for everyday use</span>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {normalStoreItems.map(renderStoreRow)}
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {/* Wallpaper Selection */}
-              <div className="pt-2 border-t border-slate-100">
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2 font-mono flex items-center justify-between">
-                  <span>Telegram Chat Wallpaper:</span>
-                  <span className="text-[10px] text-slate-400 font-normal">Applies in Telegram View</span>
-                </label>
+              {filteredStoreItems.length === 0 && (
+                <p className="text-xs text-slate-500 text-center py-6">
+                  No apps matched "{storeSearch}".
+                </p>
+              )}
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                  {wallpapers.map((wp) => {
-                    const isSelected = telegramWallpaper === wp.id;
+              <p className="text-[11px] text-slate-400 pt-2 border-t border-slate-100">
+                Calendar and Notes stay in Normal Apps on your Home screen by default.
+              </p>
+            </div>
+          )}
+
+          {activeTab === 'display' && (
+            <div className="space-y-5">
+              {/* Optical Atmosphere Selector (3 Light Kanso + Obsidian Dark Glass) */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    Optical Atmosphere
+                  </label>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {glassAtmosphere === 'obsidian' ? 'Dark Glass' : 'Light Kanso'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {(
+                    [
+                      {
+                        id: 'mist' as GlassAtmosphere,
+                        name: 'Morning Mist',
+                        caption: 'Cool sky light',
+                        preview: 'linear-gradient(135deg, #dbeafe 0%, #ede9fe 55%, #ccfbf1 100%)',
+                        dark: false,
+                      },
+                      {
+                        id: 'sage' as GlassAtmosphere,
+                        name: 'Kyoto Sage',
+                        caption: 'Calm botanical',
+                        preview: 'linear-gradient(135deg, #d1fae5 0%, #e2e8f0 55%, #e0f2fe 100%)',
+                        dark: false,
+                      },
+                      {
+                        id: 'sand' as GlassAtmosphere,
+                        name: 'Warm Sand',
+                        caption: 'Sunlit washi',
+                        preview: 'linear-gradient(135deg, #fef3c7 0%, #f5f5f4 55%, #fed7aa 100%)',
+                        dark: false,
+                      },
+                      {
+                        id: 'obsidian' as GlassAtmosphere,
+                        name: 'Obsidian Glass',
+                        caption: 'Midnight dark',
+                        preview: 'linear-gradient(135deg, #0f172a 0%, #1e1b4b 55%, #042f2e 100%)',
+                        dark: true,
+                      },
+                    ]
+                  ).map((t) => {
+                    const active = glassAtmosphere === t.id;
                     return (
                       <button
-                        key={wp.id}
+                        key={t.id}
                         type="button"
-                        onClick={() => setTelegramWallpaper(wp.id)}
-                        className={`p-2 rounded-xl border text-center transition-all ${
-                          isSelected
-                            ? 'ring-2 ring-blue-500 border-transparent shadow-xs'
-                            : 'border-slate-200 hover:border-slate-300'
+                        onClick={() => setGlassAtmosphere(t.id)}
+                        className={`p-3 rounded-2xl border text-left transition-all flex items-center gap-3 cursor-pointer ${
+                          active
+                            ? 'border-slate-900 dark:border-white bg-white/80 dark:bg-white/15 shadow-xs'
+                            : 'glass-inset hover:bg-white/75 dark:hover:bg-white/10'
                         }`}
                       >
-                        <div
-                          className={`w-full h-11 rounded-lg mb-1.5 flex items-center justify-center border ${wp.border} relative overflow-hidden`}
-                          style={{ backgroundColor: wp.color }}
+                        <span
+                          className="w-8 h-8 rounded-xl border border-black/10 dark:border-white/20 shrink-0 flex items-center justify-center shadow-inner"
+                          style={{ backgroundImage: t.preview }}
                         >
-                          <div className="absolute inset-0 opacity-25 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:8px_8px]" />
-                          {isSelected && (
-                            <div className="w-5 h-5 rounded-full bg-white text-blue-600 flex items-center justify-center shadow-xs z-10">
-                              <Check className="w-3 h-3 stroke-[3]" />
-                            </div>
+                          {active ? (
+                            <Check
+                              className={`w-3.5 h-3.5 stroke-[3] ${
+                                t.dark ? 'text-white' : 'text-slate-900'
+                              }`}
+                            />
+                          ) : t.dark ? (
+                            <Moon className="w-3.5 h-3.5 text-slate-300" />
+                          ) : (
+                            <Sun className="w-3.5 h-3.5 text-slate-700/75" />
                           )}
-                        </div>
-                        <span className="block text-[11px] font-semibold text-slate-700 truncate">
-                          {wp.name.split(' ')[0]}
                         </span>
+                        <div className="min-w-0">
+                          <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {t.name}
+                          </span>
+                          <span className="block text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                            {t.caption}
+                          </span>
+                        </div>
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-start gap-2.5">
-                <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                <p className="leading-relaxed">
-                  Both views share the exact same live questions, topic interests, vote progress, collections, and comments.
+              {/* Glass Clarity Control */}
+              <div className="space-y-2.5 pt-4 border-t border-slate-200/60 dark:border-white/10">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
+                    <span>Glass Clarity</span>
+                  </label>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {glassClarity === 'clear'
+                      ? 'High refraction'
+                      : glassClarity === 'high-contrast'
+                      ? 'Maximum legibility'
+                      : 'Optical balance'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl glass-inset">
+                  {(
+                    [
+                      { id: 'clear' as GlassClarity, label: 'Clear Liquid' },
+                      { id: 'balanced' as GlassClarity, label: 'Balanced' },
+                      { id: 'high-contrast' as GlassClarity, label: 'High Contrast' },
+                    ]
+                  ).map((opt) => {
+                    const active = glassClarity === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setGlassClarity(opt.id)}
+                        className={`py-2 px-2 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Adjusts floating chrome refraction, frosted content opacity, and edge bevel contrast across every workspace.
                 </p>
               </div>
-            </>
+
+              {/* MCQ Central View Layout */}
+              <div className="space-y-2.5 pt-4 border-t border-slate-200/60 dark:border-white/10">
+                <label className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  MCQ Central Layout
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setThemeLayout('desk')}
+                    className={`p-3 rounded-2xl border text-left transition-all flex items-center gap-2.5 cursor-pointer ${
+                      themeLayout === 'desk'
+                        ? 'border-slate-900 dark:border-white bg-white/80 dark:bg-white/15'
+                        : 'glass-inset hover:bg-white/75 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    <Monitor className="w-4 h-4 text-slate-700 dark:text-slate-200 shrink-0" />
+                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">Study Desk</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setThemeLayout('telegram')}
+                    className={`p-3 rounded-2xl border text-left transition-all flex items-center gap-2.5 cursor-pointer ${
+                      themeLayout === 'telegram'
+                        ? 'border-slate-900 dark:border-white bg-white/80 dark:bg-white/15'
+                        : 'glass-inset hover:bg-white/75 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    <MessageSquare className="w-4 h-4 text-slate-700 dark:text-slate-200 shrink-0" />
+                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">Channel View</span>
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
-          <span className="text-xs text-slate-600">
-            Feed Mode:{' '}
-            <strong className="text-slate-900">
-              {feedPreferenceMode === 'interests' && interestedTopics.length > 0
-                ? `My Topic Interests (${interestedTopics.length} topics)`
-                : 'All Global Topics'}
-            </strong>
-          </span>
-
+        {/* Minimal Footer */}
+        <div className="px-5 py-3 border-t border-slate-200/60 dark:border-white/10 flex justify-end shrink-0">
           <button
             type="button"
             onClick={() => setIsSettingsModalOpen(false)}
-            className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold shadow-xs transition-all active:scale-95"
+            className="px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white hover:bg-black dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-semibold transition-colors cursor-pointer"
           >
-            Save & Close Settings
+            Done
           </button>
         </div>
       </div>

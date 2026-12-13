@@ -47,6 +47,7 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
     toggleRepost,
     addComment,
     deleteMCQ,
+    isMCQOwner,
     openEditModal,
     currentUser,
     firebaseUser,
@@ -81,27 +82,17 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
   const postOptions = Array.isArray(post.options) ? post.options : [];
   const totalVotes = postOptions.reduce((sum, opt) => sum + (opt?.votesCount || 0), 0);
 
-  // Author or creator privilege check
-  const authorId = post.author?.id || post.authorId || '';
-  const currentUserId = currentUser?.id || '';
-  const firebaseUid = firebaseUser?.uid || '';
-
-  const isAuthor = 
-    Boolean(post.userCreated) ||
-    Boolean(authorId && currentUserId && authorId === currentUserId) ||
-    Boolean(post.authorId && currentUserId && post.authorId === currentUserId) ||
-    Boolean(firebaseUid && (post.authorId === firebaseUid || authorId === firebaseUid));
+  // Strict author / creator profile ownership check
+  const isAuthor = isMCQOwner(post);
 
   const handleOptionClick = (optionId: string) => {
     if (!isAnswerExposed) {
       voteOnMCQ(post.id, optionId);
-      setShowExplanation(true);
     }
   };
 
   const handleRevealClick = () => {
     revealExplanation(post.id);
-    setShowExplanation(true);
   };
 
   const handleCommentSubmit = (e: React.FormEvent) => {
@@ -154,7 +145,7 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
   const authorExamFocus = post.author?.examFocus || 'Active Scholar';
 
   return (
-    <article className="bg-white/80 backdrop-blur-xl border border-white/75 shadow-[0_8px_30px_rgba(31,38,135,0.08)] rounded-2xl p-4 sm:p-5 lg:bg-white lg:backdrop-blur-none lg:border-slate-200/90 lg:shadow-xs lg:rounded-xl lg:p-6 mb-4 relative transition-all hover:border-blue-200/80 lg:hover:border-slate-300">
+    <article className="glass-surface rounded-3xl p-4 sm:p-5 lg:p-6 mb-4 relative transition-all">
       {/* 1. Header with Metadata, Badges & Author Management (Edit / Delete) */}
       <div className="flex items-start justify-between gap-3 mb-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -176,25 +167,25 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
                     setCurrentView('profile');
                   }
                 }}
-                className="font-semibold text-slate-900 text-sm hover:underline cursor-pointer truncate"
+                className="font-semibold text-slate-900 dark:text-slate-100 text-sm hover:underline cursor-pointer truncate"
               >
                 {authorName}
               </span>
               {post.author?.verifiedMentor && (
                 <span
                   title="Verified Student Mentor / Scholar"
-                  className="text-blue-600 text-xs inline-flex items-center"
+                  className="text-blue-600 dark:text-sky-400 text-xs inline-flex items-center"
                 >
                   ✓
                 </span>
               )}
-              <span className="text-xs text-slate-500 font-mono">@{authorHandle}</span>
-              <span aria-hidden="true" className="text-slate-300 text-xs">
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">@{authorHandle}</span>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-600 text-xs">
                 ·
               </span>
-              <span className="text-xs text-slate-500">{post.createdAt || 'Recent'}</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">{post.createdAt || 'Recent'}</span>
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
               {authorExamFocus}
             </div>
           </div>
@@ -205,11 +196,11 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
           <div className="text-right">
             <div className="flex items-center gap-1 justify-end">
               <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-              <span className="text-[10px] sm:text-xs font-bold text-rose-700 bg-rose-50 px-1.5 py-0.2 rounded border border-rose-200/60 font-mono">
+              <span className="text-[10px] sm:text-xs font-bold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/20 px-1.5 py-0.2 rounded border border-rose-200/60 dark:border-rose-400/30 font-mono">
                 LIVE
               </span>
             </div>
-            <div className="text-[9px] sm:text-[11px] text-slate-500 font-medium truncate max-w-[120px]">
+            <div className="text-[9px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate max-w-[120px]">
               {post.subTopic || post.difficulty}
             </div>
           </div>
@@ -357,12 +348,12 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
 
       {/* 2. Exam Context Line & Saved Collection Badges */}
       <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
-        <div className="text-xs text-blue-700 font-medium flex items-center gap-2">
-          <span className="font-semibold text-slate-800">{post.examTarget}</span>
-          <span aria-hidden="true" className="text-slate-300">
+        <div className="text-xs text-blue-700 dark:text-sky-400 font-medium flex items-center gap-2">
+          <span className="font-semibold text-slate-800 dark:text-slate-100">{post.examTarget}</span>
+          <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
             /
           </span>
-          <span className="text-slate-600">{post.subTopic}</span>
+          <span className="text-slate-600 dark:text-slate-400">{post.subTopic}</span>
         </div>
 
         {postCollections.length > 0 && (
@@ -388,7 +379,7 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
       </div>
 
       {/* 3. Problem Statement */}
-      <div className="text-slate-900 text-[15px] sm:text-base leading-relaxed font-normal mb-4 whitespace-pre-line">
+      <div className="text-slate-900 dark:text-slate-100 text-[15px] sm:text-base leading-relaxed font-normal mb-4 whitespace-pre-line">
         {post.questionText}
       </div>
 
@@ -407,28 +398,28 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
           const percent = totalVotes > 0 ? Math.round((option.votesCount / totalVotes) * 100) : 0;
 
           // Determine styling states based on whether answer is exposed
-          let borderClass = 'border-white/75 bg-white/70 backdrop-blur-md hover:bg-white/90 shadow-2xs lg:bg-white lg:border-slate-200/90 lg:backdrop-blur-none lg:shadow-none lg:hover:bg-slate-50/60';
+          let borderClass = 'glass-inset text-slate-900 dark:text-slate-100 hover:bg-white/80 dark:hover:bg-white/12';
           let indicatorBadge = null;
 
           if (isAnswerExposed) {
             if (isCorrect) {
-              borderClass = 'border-emerald-500 bg-emerald-50/80 backdrop-blur-xs text-slate-900 font-medium ring-1 ring-emerald-500 lg:bg-emerald-50/50';
+              borderClass = 'border-slate-700 dark:border-emerald-400 bg-slate-100/90 dark:bg-emerald-500/20 text-slate-900 dark:text-emerald-100 font-semibold ring-2 ring-slate-700/60 dark:ring-emerald-400/50';
               indicatorBadge = (
-                <span className="flex items-center gap-1 text-xs font-bold text-emerald-700 shrink-0">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <span className="flex items-center gap-1 text-xs font-bold text-slate-800 dark:text-emerald-300 shrink-0">
+                  <CheckCircle2 className="w-4 h-4 text-slate-800 dark:text-emerald-300" />
                   <span>Correct Key</span>
                 </span>
               );
             } else if (isSelected) {
-              borderClass = 'border-rose-400 bg-rose-50/80 backdrop-blur-xs text-slate-900 ring-1 ring-rose-400 lg:bg-rose-50/50';
+              borderClass = 'border-dashed border-slate-500 dark:border-slate-400 bg-slate-50/80 dark:bg-white/10 text-slate-700 dark:text-slate-300';
               indicatorBadge = (
-                <span className="flex items-center gap-1 text-xs font-semibold text-rose-600 shrink-0">
-                  <XCircle className="w-4 h-4 text-rose-500" />
+                <span className="flex items-center gap-1 text-xs font-semibold text-slate-700 shrink-0">
+                  <XCircle className="w-4 h-4 text-slate-700" />
                   <span>Your Choice</span>
                 </span>
               );
             } else {
-              borderClass = 'border-white/60 bg-white/40 backdrop-blur-xs text-slate-600 lg:bg-slate-50/40 lg:border-slate-200';
+              borderClass = 'border-slate-200 bg-white text-slate-500 opacity-75';
             }
           }
 
@@ -437,13 +428,13 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
               key={option.id}
               onClick={() => handleOptionClick(option.id)}
               disabled={isAnswerExposed}
-              className={`w-full relative text-left min-h-[48px] p-3 sm:py-3.5 sm:px-4 rounded-xl border transition-all overflow-hidden flex items-center justify-between gap-3 group focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.99] ${borderClass}`}
+              className={`w-full relative text-left min-h-[48px] p-3 sm:py-3.5 sm:px-4 rounded-xl border transition-all overflow-hidden flex items-center justify-between gap-3 group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3a4149] active:scale-[0.99] ${borderClass}`}
             >
               {/* If answered, background percentage fill bar */}
               {isAnswerExposed && (
                 <div
-                  className={`absolute top-0 bottom-0 left-0 transition-all duration-700 ease-out opacity-20 pointer-events-none ${
-                    isCorrect ? 'bg-emerald-500' : isSelected ? 'bg-rose-500' : 'bg-slate-400'
+                  className={`absolute top-0 bottom-0 left-0 transition-all duration-700 ease-out pointer-events-none ${
+                    isCorrect ? 'bg-black/10' : isSelected ? 'bg-black/5' : 'bg-black/[0.03]'
                   }`}
                   style={{ width: `${percent}%` }}
                 />
@@ -454,16 +445,16 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
                   className={`w-6 h-6 rounded-md font-mono text-xs font-bold flex items-center justify-center shrink-0 transition-colors ${
                     isAnswerExposed
                       ? isCorrect
-                        ? 'bg-emerald-600 text-white'
+                        ? 'bg-[#3a4149] text-white'
                         : isSelected
-                        ? 'bg-rose-600 text-white'
+                        ? 'bg-slate-600 text-white'
                         : 'bg-slate-200 text-slate-600'
-                      : 'bg-slate-100/90 group-hover:bg-blue-100 text-slate-700 group-hover:text-blue-700'
+                      : 'bg-slate-100 group-hover:bg-[#3a4149] text-slate-800 group-hover:text-white'
                   }`}
                 >
                   {option.label}
                 </span>
-                <span className="text-sm leading-normal text-slate-800 break-words">
+                <span className="text-sm leading-normal text-slate-900 break-words">
                   {option.text}
                 </span>
               </div>
@@ -472,7 +463,7 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
               <div className="relative z-10 flex items-center gap-2 shrink-0">
                 {indicatorBadge}
                 {isAnswerExposed && (
-                  <span className="font-mono text-xs font-semibold tabular-nums text-slate-600 pl-1">
+                  <span className="font-mono text-xs font-semibold tabular-nums text-slate-700 pl-1">
                     {percent}%
                   </span>
                 )}
@@ -501,10 +492,10 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setShowExplanation(!showExplanation)}
-              className="flex items-center gap-1 font-semibold text-blue-600 hover:text-blue-700 transition-colors"
+              className="flex items-center gap-1 font-semibold text-blue-600 hover:text-blue-700 transition-colors cursor-pointer"
             >
               <BookOpen className="w-3.5 h-3.5" />
-              <span>{showExplanation ? 'Hide Rationale' : 'View Expert Rationale'}</span>
+              <span>{showExplanation ? 'Hide Explanation' : 'Explanation'}</span>
               {showExplanation ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
           </div>
@@ -517,17 +508,9 @@ export const MCQCard: React.FC<MCQCardProps> = ({ post }) => {
           <div>
             <div className="font-semibold text-slate-900 mb-1 flex items-center gap-1.5 text-xs">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              <span>Step-by-Step Solution & Rationale</span>
+              <span>Explanation</span>
             </div>
-            <p className="text-slate-700 leading-normal">{post.explanation.overview}</p>
-          </div>
-
-          <div className="p-3 bg-white rounded-lg border border-slate-200/70">
-            <div className="font-semibold text-blue-900 mb-1 flex items-center gap-1 text-[11px]">
-              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-              <span>Core Takeaway / Mnemonic</span>
-            </div>
-            <p className="text-slate-700">{post.explanation.keyTakeaway}</p>
+            <p className="text-slate-700 leading-normal whitespace-pre-wrap">{post.explanation.overview}</p>
           </div>
 
           {post.explanation.trapAnalysis && (

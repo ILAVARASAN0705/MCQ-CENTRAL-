@@ -51,6 +51,7 @@ export const UserProfileView: React.FC = () => {
     isSupremeLeaderUnlocked,
     unlockSupremeLeader,
     lockSupremeLeader,
+    isMCQOwner,
   } = useMCQ();
 
   const [activeTab, setActiveTab] = useState<'heatmap' | 'created' | 'solved' | 'bookmarks' | 'badges' | 'supreme-leader'>('heatmap');
@@ -88,7 +89,7 @@ export const UserProfileView: React.FC = () => {
   };
 
   // Filter user created questions
-  const userCreatedMCQs = mcqs.filter((m) => (m.author?.id && userProfile?.id && m.author.id === userProfile.id) || m.userCreated);
+  const userCreatedMCQs = mcqs.filter((m) => isMCQOwner(m));
 
   // Filter attempted questions
   const attemptedMCQs = mcqs.filter((m) => m?.id && userVotes[m.id] !== undefined);

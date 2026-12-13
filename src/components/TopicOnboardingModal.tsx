@@ -72,17 +72,17 @@ export const TopicOnboardingModal: React.FC = () => {
         className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Banner with Slogan */}
-        <div className="bg-gradient-to-br from-[#2A87E4] via-[#2282DF] to-[#1668B8] text-white px-5 py-5 sm:px-6 sm:py-6 relative overflow-hidden shrink-0">
+        {/* Top Banner with Slogan (Monochrome ChatGPT Theme) */}
+        <div className="bg-[#0d0d0d] text-white px-5 py-5 sm:px-6 sm:py-6 relative overflow-hidden shrink-0 border-b border-neutral-800">
           <div className="relative z-10 flex items-start justify-between gap-4">
             <div>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[10px] font-mono font-bold uppercase tracking-widest text-blue-100 mb-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 border border-white/20 text-[10px] font-mono font-bold uppercase tracking-widest text-neutral-300 mb-2">
                 FOR THE STUDENTS BY THE STUDENTS
               </span>
               <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-white">
                 Personalize Your Topic Feed
               </h2>
-              <p className="text-xs sm:text-sm text-blue-100 mt-1 leading-relaxed max-w-xl">
+              <p className="text-xs sm:text-sm text-neutral-400 mt-1 leading-relaxed max-w-xl">
                 Choose from the topics we have already created or create your own custom topic. Your preferences are saved in Settings and tailor your live MCQ feed.
               </p>
             </div>
@@ -320,7 +320,7 @@ export const TopicOnboardingModal: React.FC = () => {
             <button
               type="button"
               onClick={handleSaveAndFinish}
-              className="px-4 py-2 rounded-lg text-xs font-bold bg-[#2A87E4] hover:bg-[#1f75cb] text-white shadow-xs transition-all active:scale-95"
+              className="px-4 py-2 rounded-lg text-xs font-bold bg-[#0d0d0d] hover:bg-black text-white shadow-xs transition-all active:scale-95"
             >
               Save Interests & Continue
             </button>

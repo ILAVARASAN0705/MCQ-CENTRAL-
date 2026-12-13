@@ -13,7 +13,9 @@ import {
   Plus,
   Target,
   SlidersHorizontal,
-  BookOpen
+  BookOpen,
+  GalleryHorizontalEnd,
+  Network
 } from 'lucide-react';
 import { useMCQ } from '../context/MCQContext';
 import { MCQCard } from './MCQCard';
@@ -39,6 +41,7 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
     userVotes,
     userStats,
     currentUser,
+    isMCQOwner,
     setCurrentStream,
     setCurrentDifficulty,
     collections,
@@ -54,7 +57,7 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
     feedPreferenceMode,
     setFeedPreferenceMode,
     doesMCQMatchInterests,
-    openSettingsWithTab,
+    setIsTopicOnboardingOpen,
   } = useMCQ();
 
   const [feedSort, setFeedSort] = useState<'latest' | 'popular' | 'unsolved'>('latest');
@@ -86,8 +89,7 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
           const targetCol = collections.find((c) => c.id === activeCollectionId);
           if (!post.id || !targetCol || !targetCol.mcqIds.includes(post.id)) return false;
         } else if (currentView === 'my-created') {
-          const isMyPost = (post.author?.id && currentUser?.id && post.author.id === currentUser.id) || post.userCreated;
-          if (!isMyPost) return false;
+          if (!isMCQOwner(post)) return false;
         }
 
         // Feed sort: unsolved
@@ -171,8 +173,8 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
 
   return (
     <div className="flex-1 min-w-0 w-full max-w-full space-y-3.5 sm:space-y-4">
-      {/* Telegram Blue Hero Banner with Official Slogan */}
-      <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-[#2A87E4] via-[#2282DF] to-[#1668B8] text-white p-5 sm:p-7 md:p-8 shadow-md border border-blue-300/30 max-w-full">
+      {/* Monochrome Hero Banner with Official Slogan (ChatGPT Theme) */}
+      <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-[#3a4149] text-white p-5 sm:p-7 md:p-8 shadow-md border border-neutral-800 max-w-full">
         {/* Subtle decorative wireframe arc in the upper right quadrant */}
         <svg
           className="absolute -top-10 -right-10 sm:-top-12 sm:-right-12 w-64 h-64 sm:w-80 sm:h-80 md:w-96 md:h-96 pointer-events-none opacity-20"
@@ -180,19 +182,19 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >
-          <circle cx="190" cy="50" r="130" stroke="#BFDBFE" strokeWidth="1.2" />
-          <circle cx="190" cy="50" r="170" stroke="#BFDBFE" strokeWidth="0.8" strokeDasharray="4 4" />
+          <circle cx="190" cy="50" r="130" stroke="#FFFFFF" strokeWidth="1.2" />
+          <circle cx="190" cy="50" r="170" stroke="#FFFFFF" strokeWidth="0.8" strokeDasharray="4 4" />
         </svg>
 
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
           {/* Left: Official Slogan & Subheading */}
-          <div className="space-y-1.5 sm:space-y-2 min-w-0">
-            <span className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-xs border border-white/25 text-[10px] sm:text-xs font-bold tracking-[0.16em] text-[#DBEAFE] uppercase font-mono">
+          <div className="space-y-1.5 min-w-0">
+            <span className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-white/10 backdrop-blur-xs border border-white/20 text-[10px] font-bold tracking-[0.14em] text-neutral-300 uppercase font-mono">
               <span>WORLD OPEN KNOWLEDGE ARENA</span>
             </span>
-            <div className="text-2xl sm:text-3xl md:text-[34px] font-extrabold tracking-tight leading-tight">
+            <div className="text-xl sm:text-2xl xl:text-[26px] font-extrabold tracking-tight leading-snug">
               <span className="text-white block">For The Students By The Students</span>
-              <span className="text-[#BFDBFE] block font-semibold text-base sm:text-lg md:text-xl mt-1">
+              <span className="text-neutral-400 block font-medium text-sm sm:text-base mt-1">
                 Learn anything. Challenge minds worldwide.
               </span>
             </div>
@@ -201,16 +203,16 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
           {/* Right: Big MCQ Counter & Quick Contribute Action */}
           <div className="flex md:flex-col items-center md:items-end justify-between md:justify-center shrink-0 pt-3 md:pt-0 border-t border-white/10 md:border-t-0">
             <div className="text-left md:text-right">
-              <div className="text-3xl sm:text-4xl md:text-5xl font-bold font-mono text-white tabular-nums leading-none tracking-tight drop-shadow-xs">
+              <div className="text-3xl sm:text-4xl font-bold font-mono text-white tabular-nums leading-none tracking-tight">
                 {mcqs.length}
               </div>
-              <div className="text-xs sm:text-sm text-[#DBEAFE] font-medium mt-1 whitespace-nowrap">
+              <div className="text-xs text-neutral-400 font-medium mt-1 whitespace-nowrap">
                 World MCQs Live
               </div>
             </div>
             <button
               onClick={onOpenCreateModal}
-              className="md:mt-3 inline-flex items-center gap-1.5 px-3.5 py-2 bg-white text-blue-900 hover:bg-blue-50 rounded-xl text-xs font-bold transition-all active:scale-95 shadow-xs"
+              className="md:mt-2.5 inline-flex items-center gap-1.5 px-3.5 py-2 bg-white text-black hover:bg-neutral-200 rounded-xl text-xs font-bold transition-all active:scale-95 shadow-xs whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
               <span>Post Question</span>
@@ -241,7 +243,7 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
       </div>
 
       {/* Quick Question Composer Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3 sm:p-4">
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3 sm:p-3.5">
         <div className="flex items-center gap-2.5 sm:gap-3">
           <div
             className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full ${currentUser.avatarColor} text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs`}
@@ -251,10 +253,10 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
 
           <button
             onClick={onOpenCreateModal}
-            className="flex-1 text-left px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-500 text-xs sm:text-sm border border-slate-200 transition-colors flex items-center justify-between group"
+            className="flex-1 min-w-0 text-left px-3 sm:px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-500 text-xs sm:text-sm border border-slate-200 transition-colors flex items-center justify-between gap-2 group"
           >
             <span className="truncate text-slate-600 font-medium">Create a question for students worldwide...</span>
-            <div className="flex items-center gap-1.5 shrink-0 text-white font-semibold text-xs bg-slate-900 px-3 py-1.5 rounded-lg ml-2 group-hover:bg-slate-800 transition-colors">
+            <div className="flex items-center gap-1.5 shrink-0 text-white font-semibold text-xs bg-slate-900 px-3 py-1.5 rounded-lg group-hover:bg-slate-800 transition-colors whitespace-nowrap">
               <Plus className="w-3.5 h-3.5 stroke-[2.5] text-white" />
               <span>New Question</span>
             </div>
@@ -264,25 +266,25 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
 
       {/* Personalized Topic Interests Bar (Connected to Settings) */}
       {currentView === 'feed' && (
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3 sm:p-4 space-y-2.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl w-full sm:w-auto">
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-3 sm:p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
               <button
                 type="button"
                 onClick={() => {
                   if (interestedTopics.length === 0) {
-                    openSettingsWithTab('interests');
+                    setIsTopicOnboardingOpen(true);
                   } else {
                     setFeedPreferenceMode('interests');
                   }
                 }}
-                className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
                   feedPreferenceMode === 'interests' && interestedTopics.length > 0
                     ? 'bg-slate-900 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <BookOpen className="w-3.5 h-3.5" />
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
                 <span>My Interests Feed</span>
                 <span
                   className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
@@ -298,24 +300,24 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
               <button
                 type="button"
                 onClick={() => setFeedPreferenceMode('all')}
-                className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
                   feedPreferenceMode === 'all' || interestedTopics.length === 0
                     ? 'bg-slate-900 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <Layers className="w-3.5 h-3.5" />
+                <Layers className="w-3.5 h-3.5 shrink-0" />
                 <span>All Global Topics</span>
               </button>
             </div>
 
             <button
               type="button"
-              onClick={() => openSettingsWithTab('interests')}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200/80 transition-colors shrink-0"
+              onClick={() => setIsTopicOnboardingOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200/80 transition-colors shrink-0 whitespace-nowrap"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Choose / Create Topics in Settings</span>
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span>Choose / Create Topics</span>
             </button>
           </div>
 
@@ -345,7 +347,7 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
               })}
               <button
                 type="button"
-                onClick={() => openSettingsWithTab('interests')}
+                onClick={() => setIsTopicOnboardingOpen(true)}
                 className="px-2 py-1 rounded-lg text-[11px] font-semibold text-blue-600 hover:bg-blue-50 whitespace-nowrap shrink-0 flex items-center gap-1"
               >
                 <Plus className="w-3 h-3" />
@@ -355,7 +357,7 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
           ) : (
             <div className="text-xs text-slate-500 flex items-center justify-between pt-1 border-t border-slate-100">
               <span>
-                No specific topics selected yet. Choose from pre-created topics or create your own in Settings.
+                No specific topics selected yet. Choose from pre-created topics or create your own.
               </span>
             </div>
           )}
@@ -405,24 +407,46 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
             )}
           </div>
 
-          {/* Search Box */}
-          <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search topics, questions, science, code..."
-              className="w-full pl-8 pr-8 py-1.5 text-xs bg-slate-50 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+          {/* Mode Switcher (Live Arena vs Flashcards vs Mindmap) + Search Box */}
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setCurrentView('flashcards')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#282828] hover:bg-black text-white shadow-2xs transition-all active:scale-95 shrink-0 whitespace-nowrap"
+              title="Switch to NotebookLM-style Flashcards (Question & Answer only)"
+            >
+              <GalleryHorizontalEnd className="w-3.5 h-3.5 text-white shrink-0" />
+              <span>Flashcards</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCurrentView('mindmap')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300/80 shadow-2xs transition-all active:scale-95 shrink-0 whitespace-nowrap"
+              title="Switch to Mindmap (Links MCQs by matched Year & related word threads)"
+            >
+              <Network className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>Mindmap</span>
+            </button>
+
+            <div className="relative flex-1 sm:w-60">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search topics, questions, science, code..."
+                className="w-full pl-8 pr-8 py-1.5 text-xs bg-slate-50 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
+              />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -556,10 +580,10 @@ export const MainFeed: React.FC<MainFeedProps> = ({ onOpenCreateModal }) => {
                   Show All Global Topics
                 </button>
                 <button
-                  onClick={() => openSettingsWithTab('interests')}
+                  onClick={() => setIsTopicOnboardingOpen(true)}
                   className="px-3.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
                 >
-                  Edit Topics in Settings
+                  Edit Topics
                 </button>
               </>
             )}

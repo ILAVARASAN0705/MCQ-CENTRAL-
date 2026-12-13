@@ -31,12 +31,17 @@ import {
   Plus,
   Lock,
   Trash2,
-  RotateCcw
+  RotateCcw,
+  GalleryHorizontalEnd,
+  Network,
+  LayoutGrid
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useMCQ } from '../context/MCQContext';
 import { MCQPost, ExamStream, CollectionCategory } from '../types';
 import { FilterBar } from './FilterBar';
+import { FlashcardView } from './FlashcardView';
+import { MindmapView } from './MindmapView';
 
 interface TelegramViewProps {
   onOpenCreateModal: (draftText?: string) => void;
@@ -61,6 +66,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
     addComment,
     setIsSettingsModalOpen,
     setThemeLayout,
+    smoothTheme,
     telegramWallpaper,
     currentStream,
     setCurrentStream,
@@ -69,6 +75,8 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
     activeSubtopicFilter,
     clearAllFilters,
     hasActiveFilters,
+    isMCQOwner,
+    setCurrentView,
   } = useMCQ();
 
   // Channel & Navigation State
@@ -86,6 +94,8 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
 
   // 1. Sidebar Hide / Collapse State (Requested by user clicking sidebar hamburger)
   const [isSidebarHidden, setIsSidebarHidden] = useState<boolean>(false);
+  const [isFlashcardMode, setIsFlashcardMode] = useState<boolean>(false);
+  const [isMindmapMode, setIsMindmapMode] = useState<boolean>(false);
 
   // 2. Mini Saving Option State
   const [activeMiniSaveMCQId, setActiveMiniSaveMCQId] = useState<string | null>(null);
@@ -173,7 +183,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
 
     const latestCentral = mcqs[0] || null;
     const latestSaved = getLatest((m) => bookmarks.includes(m.id) || collections.some((c) => c.mcqIds.includes(m.id)));
-    const latestMy = getLatest((m) => Boolean(m.userCreated));
+    const latestMy = getLatest((m) => isMCQOwner(m));
     const latestGovt = getLatest((m) => m.stream === 'govt');
     const latestTech = getLatest((m) => m.stream === 'tech');
     const latestMed = getLatest((m) => m.stream === 'medical');
@@ -189,7 +199,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
         id: 'mcq-central',
         name: 'MCQ Central',
         category: 'main',
-        avatarBg: 'bg-[#2A87E4]',
+        avatarBg: 'bg-[#0d0d0d]',
         avatarText: 'MCQ',
         lastMessage: latestCentral ? `${latestCentral.author.name}: ${latestCentral.questionText.slice(0, 34)}...` : 'Broadcast a question to start',
         time: latestCentral ? latestCentral.createdAt : 'Live',
@@ -204,8 +214,8 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
         id: 'world-history',
         name: 'World History & Geopolitics',
         category: 'stream',
-        avatarBg: 'bg-[#4F46E5]',
-        avatarText: '🏛️',
+        avatarBg: 'bg-[#212121]',
+        avatarText: 'WH',
         lastMessage: latestGovt ? `${latestGovt.author.name}: ${latestGovt.questionText.slice(0, 34)}...` : 'Civilizations, Treaties & Global Affairs',
         time: latestGovt ? latestGovt.createdAt : 'Daily',
         isPinned: false,
@@ -219,8 +229,8 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
         id: 'cs-ai-systems',
         name: 'Computer Science & AI Systems',
         category: 'stream',
-        avatarBg: 'bg-[#0284C7]',
-        avatarText: '💻',
+        avatarBg: 'bg-[#212121]',
+        avatarText: 'CS',
         lastMessage: latestTech ? `${latestTech.author.name}: ${latestTech.questionText.slice(0, 34)}...` : 'Algorithms, Machine Learning & Systems',
         time: latestTech ? latestTech.createdAt : 'Daily',
         isPinned: false,
@@ -234,8 +244,8 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
         id: 'medical-bio',
         name: 'Medical Sciences & Biology',
         category: 'stream',
-        avatarBg: 'bg-[#E11D48]',
-        avatarText: '🩺',
+        avatarBg: 'bg-[#212121]',
+        avatarText: 'MD',
         lastMessage: latestMed ? `${latestMed.author.name}: ${latestMed.questionText.slice(0, 34)}...` : 'Physiology, Neuroscience & Genetics',
         time: latestMed ? latestMed.createdAt : 'Daily',
         isPinned: false,
@@ -249,8 +259,8 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
         id: 'physics-cosmology',
         name: 'Physics, Astrophysics & Math',
         category: 'stream',
-        avatarBg: 'bg-[#8B5CF6]',
-        avatarText: '🔭',
+        avatarBg: 'bg-[#212121]',
+        avatarText: 'PH',
         lastMessage: latestEng ? `${latestEng.author.name}: ${latestEng.questionText.slice(0, 34)}...` : 'Quantum Mechanics, Relativity & Cosmology',
         time: latestEng ? latestEng.createdAt : 'Daily',
         isPinned: false,
@@ -264,8 +274,8 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
         id: 'economics-markets',
         name: 'Global Economics & Finance',
         category: 'stream',
-        avatarBg: 'bg-[#EA580C]',
-        avatarText: '📈',
+        avatarBg: 'bg-[#212121]',
+        avatarText: 'EC',
         lastMessage: latestBiz ? `${latestBiz.author.name}: ${latestBiz.questionText.slice(0, 34)}...` : 'Macroeconomics, Markets & Game Theory',
         time: latestBiz ? latestBiz.createdAt : 'Daily',
         isPinned: false,
@@ -279,7 +289,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
         id: 'library-vault',
         name: 'Saved Questions Vault',
         category: 'personal',
-        avatarBg: 'bg-[#F59E0B]',
+        avatarBg: 'bg-[#0d0d0d]',
         avatarText: '★',
         lastMessage: latestSaved ? `Saved: ${latestSaved.questionText.slice(0, 34)}...` : `${allSavedIds.size} saved question${allSavedIds.size === 1 ? '' : 's'} across categories`,
         time: latestSaved ? latestSaved.createdAt : 'Saved',
@@ -294,7 +304,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
         id: 'my-questions',
         name: 'My Broadcasted Questions',
         category: 'personal',
-        avatarBg: 'bg-[#0D9488]',
+        avatarBg: 'bg-[#0d0d0d]',
         avatarText: 'ME',
         lastMessage: latestMy ? `Published: ${latestMy.questionText.slice(0, 34)}...` : 'Questions you contributed to peers',
         time: latestMy ? latestMy.createdAt : 'Mine',
@@ -393,21 +403,10 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
   ]);
 
   const getWallpaperBackground = () => {
-    switch (telegramWallpaper) {
-      case 'blue-doodle':
-        return 'bg-[#2A87E4]';
-      case 'sky-doodle':
-        return 'bg-[#1e4a7a]';
-      case 'teal-doodle':
-        return 'bg-[#1a4332]';
-      case 'slate-doodle':
-        return 'bg-[#1e293b]';
-      case 'cream-doodle':
-        return 'bg-[#eae5d9]';
-      case 'green-doodle':
-      default:
-        return 'bg-[#7db982]';
+    if (smoothTheme === 'telegram' || telegramWallpaper === 'telegram') {
+      return 'smooth-canvas-telegram bg-[#dce6f0]';
     }
+    return 'smooth-canvas-whatsapp bg-[#efeae2]';
   };
 
   const handleVote = (mcq: MCQPost, optionId: string) => {
@@ -480,16 +479,24 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
     }
   };
 
+  if (isMindmapMode) {
+    return (
+      <div className="fixed inset-0 z-30 bg-white overflow-hidden">
+        <MindmapView
+          onOpenCreateModal={() => onOpenCreateModal()}
+          embedded
+          customDeck={displayedMCQs}
+          onSwitchToArena={() => {
+            setIsMindmapMode(false);
+            setIsFlashcardMode(false);
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className={`fixed inset-0 z-30 flex overflow-hidden ${getWallpaperBackground()} font-sans select-none`}>
-      {/* Telegram Subtle Doodle Background Overlay (Tiling Pattern) */}
-      <div 
-        className="absolute inset-0 pointer-events-none opacity-20"
-        style={{
-          backgroundImage: `url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M20 20 L25 25 M30 15 C35 15 38 18 38 23 C38 28 32 32 30 35 C28 32 22 28 22 23 C22 18 25 15 30 15 Z M85 20 A6 6 0 1 0 95 25 M15 85 L25 80 L35 85 M80 80 Q90 70 100 80 T110 80 M55 45 A10 10 0 1 1 65 55 M10 45 Q20 40 15 55 M100 45 L108 52 L100 60 Z' stroke='%23ffffff' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")`,
-          backgroundSize: '160px 160px'
-        }}
-      />
+    <div className={`fixed inset-0 z-30 flex overflow-hidden ${getWallpaperBackground()} font-sans select-none transition-colors duration-200`}>
 
       {/* Backdrop for closing active Mini Save Popover */}
       {activeMiniSaveMCQId && (
@@ -572,7 +579,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                 onClick={() => setActiveFolder('all')}
                 className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
                   activeFolder === 'all'
-                    ? 'bg-[#3390EC] text-white shadow-2xs'
+                    ? 'bg-[#0d0d0d] text-white shadow-2xs'
                     : 'text-slate-600 hover:bg-slate-200/60'
                 }`}
               >
@@ -583,7 +590,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                 onClick={() => setActiveFolder('saved')}
                 className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1 ${
                   activeFolder === 'saved'
-                    ? 'bg-[#3390EC] text-white shadow-2xs'
+                    ? 'bg-[#0d0d0d] text-white shadow-2xs'
                     : 'text-slate-600 hover:bg-slate-200/60'
                 }`}
               >
@@ -599,7 +606,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                 onClick={() => setActiveFolder('my-posts')}
                 className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
                   activeFolder === 'my-posts'
-                    ? 'bg-[#3390EC] text-white shadow-2xs'
+                    ? 'bg-[#0d0d0d] text-white shadow-2xs'
                     : 'text-slate-600 hover:bg-slate-200/60'
                 }`}
               >
@@ -624,7 +631,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                     }}
                     className={`w-full p-3 text-left flex items-start gap-3 transition-colors relative group ${
                       isSelected 
-                        ? 'bg-[#3390EC] text-white' 
+                        ? 'bg-[#0d0d0d] text-white' 
                         : 'hover:bg-slate-50 text-slate-900'
                     }`}
                   >
@@ -688,7 +695,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                           )}
 
                           {ch.unreadCount > 0 && !isSelected && (
-                            <span className="px-1.5 py-0.2 bg-[#2A87E4] text-white rounded-full font-mono text-[10px] font-bold">
+                            <span className="px-1.5 py-0.2 bg-[#0d0d0d] text-white rounded-full font-mono text-[10px] font-bold">
                               {ch.unreadCount}
                             </span>
                           )}
@@ -711,7 +718,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                   <button
                     type="button"
                     onClick={handleRestoreAllChannels}
-                    className="text-[11px] text-[#3390EC] hover:underline inline-flex items-center gap-1 font-medium"
+                    className="text-[11px] text-[#0d0d0d] hover:underline inline-flex items-center gap-1 font-medium"
                   >
                     <RotateCcw className="w-3 h-3" />
                     <span>Restore removed chats</span>
@@ -724,7 +731,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
             <button
               type="button"
               onClick={() => onOpenCreateModal()}
-              className="absolute bottom-5 right-5 w-13 h-13 rounded-full bg-[#3390EC] hover:bg-[#2884E0] text-white shadow-xl flex items-center justify-center transition-transform hover:scale-105 active:scale-95 z-20 group"
+              className="absolute bottom-5 right-5 w-13 h-13 rounded-full bg-[#0d0d0d] hover:bg-[#000000] text-white shadow-xl flex items-center justify-center transition-transform hover:scale-105 active:scale-95 z-20 group"
               title="Create and broadcast new MCQ"
             >
               <PenSquare className="w-6 h-6 stroke-[2.2]" />
@@ -771,7 +778,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                 <h3 className="text-sm font-bold text-slate-900 truncate flex items-center gap-1.5">
                   <span>{activeChannel.name}</span>
                   {activeChannel.isVerified && (
-                    <CheckCheck className="w-3.5 h-3.5 text-[#3390EC] shrink-0" />
+                    <CheckCheck className="w-3.5 h-3.5 text-[#0d0d0d] shrink-0" />
                   )}
                   {activeChannel.isPermanent && (
                     <span 
@@ -823,6 +830,52 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                   <Search className="w-4 h-4" />
                 </button>
               )}
+
+              {/* Toggle between Live Arena, Flashcards, and Mindmap */}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMindmapMode(false);
+                  setIsFlashcardMode((prev) => !prev);
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-xl border transition-colors ${
+                  isFlashcardMode
+                    ? 'bg-[#282828] text-white border-[#282828]'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200/80'
+                }`}
+                title="Switch between Live MCQ Arena and NotebookLM Flashcards"
+              >
+                <GalleryHorizontalEnd className="w-3.5 h-3.5" />
+                <span>Flashcards</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsFlashcardMode(false);
+                  setIsMindmapMode((prev) => !prev);
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-xl border transition-colors ${
+                  isMindmapMode
+                    ? 'bg-[#0d0d0d] text-white border-[#0d0d0d]'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200/80'
+                }`}
+                title="Switch to Mindmap (Links MCQs by matched Year & related word threads)"
+              >
+                <Network className="w-3.5 h-3.5 text-amber-600" />
+                <span>Mindmap</span>
+              </button>
+
+              {/* Return to SuperApp Home (All Apps) */}
+              <button
+                type="button"
+                onClick={() => setCurrentView('home')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200/80 rounded-xl transition-colors"
+                title="Back to SuperApp Home (All Apps)"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">All Apps</span>
+              </button>
 
               {/* Toggle to Desk View */}
               <button 
@@ -934,13 +987,13 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
             
             {/* Dynamic Date Pill in Telegram Blue */}
             <div className="flex justify-center">
-              <span className="px-3.5 py-1 rounded-full bg-[#2A87E4]/85 backdrop-blur-xs text-white text-[11px] font-semibold shadow-xs">
+              <span className="px-3.5 py-1 rounded-full bg-[#0d0d0d]/85 backdrop-blur-xs text-white text-[11px] font-semibold shadow-xs">
                 {activeChannel.name} · Community Feed
               </span>
             </div>
 
             {/* Telegram Blue Pinned Channel Banner (Matching User Reference Image) */}
-            <div className="bg-gradient-to-r from-[#2A87E4] via-[#2282DF] to-[#1668B8] text-white rounded-2xl p-3 sm:p-3.5 shadow-md border border-blue-300/30 flex items-center justify-between gap-3">
+            <div className="bg-gradient-to-r from-[#0d0d0d] via-[#171717] to-[#000000] text-white rounded-2xl p-3 sm:p-3.5 shadow-md border border-blue-300/30 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-white/20 backdrop-blur-xs text-white flex items-center justify-center shrink-0">
                   <Pin className="w-4 h-4 text-white" />
@@ -959,7 +1012,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
               <button
                 type="button"
                 onClick={() => onOpenCreateModal()}
-                className="shrink-0 hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-[#2A87E4] hover:bg-blue-50 rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95"
+                className="shrink-0 hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-[#0d0d0d] hover:bg-blue-50 rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>Broadcast</span>
@@ -990,7 +1043,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                   <button
                     type="button"
                     onClick={() => setIsCreatingSavedCategory(!isCreatingSavedCategory)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-[#143D2B] hover:bg-[#1B4E37] text-white shadow-2xs transition-all active:scale-95"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-[#0d0d0d] hover:bg-[#000000] text-white shadow-2xs transition-all active:scale-95"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Create Category</span>
@@ -1083,8 +1136,34 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
               </div>
             )}
 
-            {/* DYNAMIC LIVE MCQ MESSAGES: Formatted as Telegram Quizzes / Polls */}
-            {displayedMCQs.map((post) => {
+            {/* DYNAMIC LIVE MCQ MESSAGES, NOTEBOOKLM FLASHCARDS, OR MINDMAP */}
+            {isMindmapMode ? (
+              <MindmapView
+                onOpenCreateModal={() => onOpenCreateModal()}
+                embedded
+                customDeck={displayedMCQs}
+                onSwitchToArena={() => {
+                  setIsMindmapMode(false);
+                  setIsFlashcardMode(false);
+                }}
+                onSwitchToFlashcards={() => {
+                  setIsMindmapMode(false);
+                  setIsFlashcardMode(true);
+                }}
+              />
+            ) : isFlashcardMode ? (
+              <FlashcardView
+                onOpenCreateModal={() => onOpenCreateModal()}
+                embedded
+                customDeck={displayedMCQs}
+                onSwitchToArena={() => setIsFlashcardMode(false)}
+                onSwitchToMindmap={() => {
+                  setIsFlashcardMode(false);
+                  setIsMindmapMode(true);
+                }}
+              />
+            ) : (
+            displayedMCQs.map((post) => {
               const selectedOptionId = userVotes[post.id];
               const isVoted = Boolean(selectedOptionId);
               const isRevealed = Boolean(revealedExplanations[post.id]);
@@ -1103,10 +1182,10 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                     <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
                       <div className="flex items-center gap-2 min-w-0">
                         {/* Telegram Channel / Author Handle */}
-                        <div className="font-bold text-[#2A87E4] text-xs flex items-center gap-1 truncate">
+                        <div className="font-bold text-[#0d0d0d] text-xs flex items-center gap-1 truncate">
                           <span>{post.author.name}</span>
                           {post.author.verifiedMentor && (
-                            <CheckCheck className="w-3 h-3 text-[#2A87E4] inline shrink-0" />
+                            <CheckCheck className="w-3 h-3 text-[#0d0d0d] inline shrink-0" />
                           )}
                         </div>
 
@@ -1234,7 +1313,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                                     type="button"
                                     onClick={() => handleCreateAndSaveFromMini(post.id)}
                                     disabled={!miniSaveNewCategoryName.trim()}
-                                    className="px-3 py-1.5 bg-[#143D2B] hover:bg-[#1B4E37] disabled:opacity-40 text-white rounded-lg text-xs font-bold transition-all shrink-0 active:scale-95"
+                                    className="px-3 py-1.5 bg-[#0d0d0d] hover:bg-[#000000] disabled:opacity-40 text-white rounded-lg text-xs font-bold transition-all shrink-0 active:scale-95"
                                   >
                                     Save
                                   </button>
@@ -1303,7 +1382,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                     </div>
 
                     {post.codeSnippet && (
-                      <pre className="p-2.5 rounded-xl bg-slate-900 text-[#86EFAC] text-xs font-mono overflow-x-auto">
+                      <pre className="p-2.5 rounded-xl bg-slate-900 text-[#e5e5e5] text-xs font-mono overflow-x-auto">
                         {post.codeSnippet}
                       </pre>
                     )}
@@ -1434,10 +1513,10 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                     <button
                       type="button"
                       onClick={() => setSelectedMCQForComments(selectedMCQForComments === post.id ? null : post.id)}
-                      className="w-full mt-1 py-1.5 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 flex items-center justify-between text-xs font-semibold text-[#3390EC] transition-colors"
+                      className="w-full mt-1 py-1.5 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 flex items-center justify-between text-xs font-semibold text-[#0d0d0d] transition-colors"
                     >
                       <div className="flex items-center gap-2">
-                        <MessageSquare className="w-3.5 h-3.5 text-[#3390EC]" />
+                        <MessageSquare className="w-3.5 h-3.5 text-[#0d0d0d]" />
                         <span>Discussion ({postComments.length})</span>
                       </div>
                       <ChevronRight className="w-3.5 h-3.5" />
@@ -1474,7 +1553,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                           <button
                             type="button"
                             onClick={() => handleAddComment(post.id)}
-                            className="px-3 py-1.5 bg-[#3390EC] text-white rounded-lg text-xs font-semibold hover:bg-[#2884E0] transition-colors"
+                            className="px-3 py-1.5 bg-[#0d0d0d] text-white rounded-lg text-xs font-semibold hover:bg-[#000000] transition-colors"
                           >
                             Send
                           </button>
@@ -1484,13 +1563,14 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                   </div>
                 </div>
               );
-            })}
+            })
+            )}
 
             {/* Clean Telegram Empty State when 0 questions match */}
-            {displayedMCQs.length === 0 && (
+            {!isFlashcardMode && displayedMCQs.length === 0 && (
               <div className="flex justify-center py-12">
                 <div className="max-w-md bg-white rounded-2xl p-6 shadow-sm border border-slate-200 text-center space-y-3">
-                  <div className="w-12 h-12 rounded-full bg-blue-50 text-[#3390EC] mx-auto flex items-center justify-center">
+                  <div className="w-12 h-12 rounded-full bg-blue-50 text-[#0d0d0d] mx-auto flex items-center justify-center">
                     <MessageSquare className="w-6 h-6" />
                   </div>
                   <h4 className="text-sm font-bold text-slate-900">
@@ -1519,7 +1599,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
                       <button
                         type="button"
                         onClick={() => onOpenCreateModal()}
-                        className="px-4 py-1.5 bg-[#3390EC] hover:bg-[#2884E0] text-white rounded-xl text-xs font-semibold transition-colors"
+                        className="px-4 py-1.5 bg-[#0d0d0d] hover:bg-[#000000] text-white rounded-xl text-xs font-semibold transition-colors"
                       >
                         + Post Question
                       </button>
@@ -1560,7 +1640,7 @@ export const TelegramView: React.FC<TelegramViewProps> = ({ onOpenCreateModal })
               <button
                 type="button"
                 onClick={handleBroadcastSend}
-                className="w-10 h-10 rounded-full bg-[#3390EC] hover:bg-[#2884E0] text-white flex items-center justify-center transition-transform hover:scale-105 active:scale-95 shrink-0 shadow-md"
+                className="w-10 h-10 rounded-full bg-[#0d0d0d] hover:bg-[#000000] text-white flex items-center justify-center transition-transform hover:scale-105 active:scale-95 shrink-0 shadow-md"
                 title="Send / Create MCQ"
               >
                 <Send className="w-4 h-4 ml-0.5" />

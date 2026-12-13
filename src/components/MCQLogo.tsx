@@ -37,23 +37,23 @@ export const MCQLogo: React.FC<MCQLogoProps> = ({
         xmlns="http://www.w3.org/2000/svg"
       >
         <defs>
-          {/* Royal Blue Gradient Matching Provided Image */}
+          {/* Monochrome Black & White Gradient (ChatGPT Theme) */}
           <linearGradient id="mcqBgGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#266DF6" />
-            <stop offset="50%" stopColor="#1D64F2" />
-            <stop offset="100%" stopColor="#144DC6" />
+            <stop offset="0%" stopColor="#4a525d" />
+            <stop offset="50%" stopColor="#3a4149" />
+            <stop offset="100%" stopColor="#2e343b" />
           </linearGradient>
 
-          {/* Top highlight for subtle 3D curved bevel */}
+          {/* Top highlight for subtle monochrome bevel */}
           <linearGradient id="mcqHighlight" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#BFDBFE" stopOpacity="0.45" />
-            <stop offset="40%" stopColor="#60A5FA" stopOpacity="0.12" />
-            <stop offset="100%" stopColor="#1D64F2" stopOpacity="0" />
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.22" />
+            <stop offset="40%" stopColor="#FFFFFF" stopOpacity="0.06" />
+            <stop offset="100%" stopColor="#000000" stopOpacity="0" />
           </linearGradient>
 
-          {/* Outer soft shadow */}
+          {/* Outer soft monochrome shadow */}
           <filter id="mcqSoftShadow" x="-20%" y="-20%" width="140%" height="140%">
-            <feDropShadow dx="0" dy="6" stdDeviation="8" floodColor="#0F358A" floodOpacity="0.35" />
+            <feDropShadow dx="0" dy="4" stdDeviation="6" floodColor="#000000" floodOpacity="0.25" />
           </filter>
         </defs>
 
@@ -89,9 +89,9 @@ export const MCQLogo: React.FC<MCQLogoProps> = ({
           rx="46"
           ry="46"
           fill="none"
-          stroke="#BFDBFE"
+          stroke="#FFFFFF"
           strokeWidth="1.5"
-          strokeOpacity="0.35"
+          strokeOpacity="0.25"
         />
 
         {/* Bold Pure White "MCQ" Typography */}

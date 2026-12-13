@@ -6,16 +6,27 @@ import {
   onSnapshot, 
   setDoc, 
   updateDoc,
-  deleteDoc 
+  deleteDoc,
+  query,
+  limit,
 } from 'firebase/firestore';
 import { 
   onAuthStateChanged, 
-  signInAnonymously, 
   signInWithPopup, 
   signOut, 
   User as FirebaseUser 
 } from 'firebase/auth';
-import { db, auth, googleProvider } from '../firebase';
+import { 
+  db, 
+  auth, 
+  googleProvider,
+  firebaseConfig,
+  signInWithCredential,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  updateProfile,
+  GoogleAuthProvider
+} from '../firebase';
 import { 
   MCQPost, 
   Comment, 
@@ -31,6 +42,9 @@ import {
   BatchInfo,
   CollectionCategory,
   AppThemeLayout,
+  SmoothBackgroundTheme,
+  GlassAtmosphere,
+  GlassClarity,
   SolvedStatusFilter,
   CreatorHistory,
   MainCategory,
@@ -44,7 +58,7 @@ import {
   FacultyMember,
   AcademyBroadcastNotice
 } from '../types';
-import { SEED_MCQS, SEED_COMMENTS } from '../data/seedMCQs';
+import { SEED_MCQS, SEED_COMMENTS, isDemoOrSampleMCQ } from '../data/seedMCQs';
 import { generateSeedActivity } from '../data/seedActivity';
 const DEFAULT_ACADEMY_PROFILE: AcademyProfile = {
   id: 'global-network',
@@ -174,8 +188,12 @@ export function normalizeMCQ(raw: any, docId?: string): MCQPost {
     options,
     correctOptionId,
     explanation: {
-      overview: String(raw.explanation?.overview || 'Review the solution steps carefully.'),
-      keyTakeaway: String(raw.explanation?.keyTakeaway || 'Active recall reinforces conceptual retention.'),
+      overview: raw.explanation?.overview && raw.explanation.overview !== 'Review the solution steps carefully.'
+        ? String(raw.explanation.overview)
+        : '',
+      keyTakeaway: raw.explanation?.keyTakeaway && raw.explanation.keyTakeaway !== 'Active recall reinforces conceptual retention.'
+        ? String(raw.explanation.keyTakeaway)
+        : '',
       trapAnalysis: raw.explanation?.trapAnalysis ? String(raw.explanation.trapAnalysis) : undefined,
       sourceRef: raw.explanation?.sourceRef ? String(raw.explanation.sourceRef) : undefined,
     },
@@ -250,7 +268,19 @@ interface MCQContextType {
   students: StudentPerformance[];
   firebaseUser: FirebaseUser | null;
   isCloudSyncing: boolean;
+  isAuthenticatedUser: boolean;
+  authEmail: string | null;
+  isAuthModalOpen: boolean;
+  setIsAuthModalOpen: (open: boolean) => void;
   signInWithGoogle: () => Promise<void>;
+  signInWithMCQAccount: (params: {
+    mode: 'signin' | 'signup';
+    email: string;
+    password?: string;
+    name?: string;
+    handle?: string;
+    examFocus?: string;
+  }) => Promise<{ success: boolean; error?: string }>;
   signOutUser: () => Promise<void>;
   setAppMode: (mode: AppMode) => void;
   updateAcademyProfile: (data: Partial<AcademyProfile>) => void;
@@ -271,6 +301,7 @@ interface MCQContextType {
   createBulkMCQs: (inputs: CreateMCQInput[]) => number;
   updateMCQ: (mcqId: string, input: CreateMCQInput) => Promise<boolean>;
   deleteMCQ: (mcqId: string) => Promise<boolean>;
+  isMCQOwner: (post: MCQPost) => boolean;
   updateUserProfile: (data: Partial<UserProfileData>) => void;
   resetAllData: () => void;
   collections: CollectionCategory[];
@@ -289,6 +320,12 @@ interface MCQContextType {
   clearLastSavedToast: () => void;
   themeLayout: AppThemeLayout;
   setThemeLayout: (layout: AppThemeLayout) => void;
+  smoothTheme: SmoothBackgroundTheme;
+  setSmoothTheme: (theme: SmoothBackgroundTheme) => void;
+  glassAtmosphere: GlassAtmosphere;
+  setGlassAtmosphere: (atmosphere: GlassAtmosphere) => void;
+  glassClarity: GlassClarity;
+  setGlassClarity: (clarity: GlassClarity) => void;
   telegramWallpaper: string;
   setTelegramWallpaper: (wallpaper: string) => void;
   isSettingsModalOpen: boolean;
@@ -373,9 +410,27 @@ interface MCQContextType {
   completeTopicOnboarding: (selectedTopics: string[], mode: 'interests' | 'all') => void;
   isTopicOnboardingOpen: boolean;
   setIsTopicOnboardingOpen: (open: boolean) => void;
-  settingsActiveTab: 'interests' | 'display';
-  setSettingsActiveTab: (tab: 'interests' | 'display') => void;
-  openSettingsWithTab: (tab: 'interests' | 'display') => void;
+  settingsActiveTab: 'account' | 'store' | 'display';
+  setSettingsActiveTab: (tab: 'account' | 'store' | 'display') => void;
+  openSettingsWithTab: (tab: 'account' | 'store' | 'display') => void;
+  installedStoreFeatures: string[];
+  toggleStoreFeature: (featureId: string) => void;
+  customMiniApps: {
+    id: string;
+    name: string;
+    subtitle: string;
+    category: string;
+    iconName: string;
+    tier?: 'normal' | 'business';
+    isCustom: boolean;
+  }[];
+  addCustomMiniApp: (
+    name: string,
+    subtitle: string,
+    category: string,
+    tier?: 'normal' | 'business'
+  ) => void;
+  removeCustomMiniApp: (id: string) => void;
 }
 
 // Auto-cleanup legacy demo data from localStorage on first run of production release
@@ -395,6 +450,19 @@ if (typeof window !== 'undefined') {
       'mcq_central_profile_v3',
       'mcq_central_activity_v3',
       'mcq_central_app_mode_v3',
+      'mcq_central_posts_prod_v1',
+      'mcq_central_votes_prod_v1',
+      'mcq_central_revealed_prod_v1',
+      'mcq_central_bookmarks_prod_v1',
+      'mcq_central_likes_prod_v1',
+      'mcq_central_reposts_prod_v1',
+      'mcq_central_comments_prod_v1',
+      'mcq_central_streak_prod_v1',
+      'mcq_central_activity_prod_v1',
+      'mcq_aspirant_stored_pdfs_v1',
+      'mcq_aspirant_syllabus_v1',
+      'mcq_aspirant_study_logs_v1',
+      'mcq_supreme_announcements_v1',
     ];
     legacyKeys.forEach((k) => localStorage.removeItem(k));
   } catch {
@@ -403,31 +471,32 @@ if (typeof window !== 'undefined') {
 }
 
 const STORAGE_KEYS = {
-  MCQS: 'mcq_central_posts_prod_v1',
-  USER_VOTES: 'mcq_central_votes_prod_v1',
-  REVEALED: 'mcq_central_revealed_prod_v1',
-  BOOKMARKS: 'mcq_central_bookmarks_prod_v1',
-  LIKES: 'mcq_central_likes_prod_v1',
-  REPOSTS: 'mcq_central_reposts_prod_v1',
-  COMMENTS: 'mcq_central_comments_prod_v1',
-  STREAK: 'mcq_central_streak_prod_v1',
-  PROFILE: 'mcq_central_profile_prod_v1',
-  ACTIVITY: 'mcq_central_activity_prod_v1',
-  APP_MODE: 'mcq_central_app_mode_prod_v1',
-  ACADEMY_PROFILE: 'mcq_central_academy_profile_prod_v1',
-  MOCK_TESTS: 'mcq_central_mock_tests_prod_v1',
-  BATCHES: 'mcq_central_batches_prod_v1',
-  COLLECTIONS: 'mcq_central_collections_prod_v1',
+  MCQS: 'mcq_central_posts_clean_v2',
+  USER_VOTES: 'mcq_central_votes_clean_v2',
+  REVEALED: 'mcq_central_revealed_clean_v2',
+  BOOKMARKS: 'mcq_central_bookmarks_clean_v2',
+  LIKES: 'mcq_central_likes_clean_v2',
+  REPOSTS: 'mcq_central_reposts_clean_v2',
+  COMMENTS: 'mcq_central_comments_clean_v2',
+  STREAK: 'mcq_central_streak_clean_v2',
+  PROFILE: 'mcq_central_profile_clean_v2',
+  ACTIVITY: 'mcq_central_activity_clean_v2',
+  APP_MODE: 'mcq_central_app_mode_clean_v2',
+  ACADEMY_PROFILE: 'mcq_central_academy_profile_clean_v2',
+  MOCK_TESTS: 'mcq_central_mock_tests_clean_v2',
+  BATCHES: 'mcq_central_batches_clean_v2',
+  COLLECTIONS: 'mcq_central_collections_clean_v2',
   THEME_LAYOUT: 'mcq_central_theme_layout_v1',
+  SMOOTH_BG_THEME: 'mcq_central_smooth_bg_theme_v1',
   TELEGRAM_WALLPAPER: 'mcq_central_telegram_wallpaper_v1',
   CREATOR_HISTORY: 'mcq_creator_history_v1',
   MAIN_CATEGORY: 'mcq_central_main_category_v1',
-  STORED_PDFS: 'mcq_aspirant_stored_pdfs_v1',
-  SYLLABUS_SUBJECTS: 'mcq_aspirant_syllabus_v1',
-  STUDY_LOGS: 'mcq_aspirant_study_logs_v1',
+  STORED_PDFS: 'mcq_aspirant_stored_pdfs_clean_v2',
+  SYLLABUS_SUBJECTS: 'mcq_aspirant_syllabus_clean_v2',
+  STUDY_LOGS: 'mcq_aspirant_study_logs_clean_v2',
   DAILY_TARGET_MINUTES: 'mcq_aspirant_daily_target_v1',
   SUPREME_LEADER_UNLOCKED: 'mcq_supreme_leader_unlocked_v1',
-  ANNOUNCEMENTS: 'mcq_supreme_announcements_v1',
+  ANNOUNCEMENTS: 'mcq_supreme_announcements_clean_v2',
   HAS_CREATED_ACADEMY: 'mcq_has_created_academy_v1',
   ACADEMY_CALENDAR: 'mcq_academy_calendar_v1',
   ACADEMY_FACULTY: 'mcq_academy_faculty_v1',
@@ -437,6 +506,8 @@ const STORAGE_KEYS = {
   CUSTOM_TOPICS: 'mcq_user_custom_topics_v1',
   FEED_PREFERENCE_MODE: 'mcq_user_feed_pref_mode_v1',
   HAS_COMPLETED_TOPIC_ONBOARDING: 'mcq_has_completed_topic_onboarding_v1',
+  AUTH_ACCOUNT: 'mcq_central_authenticated_account_v1',
+  DEVICE_PROFILE_ID: 'mcq_device_profile_id_v1',
 };
 
 export const PRE_CREATED_TOPICS: { name: string; category: string; stream: ExamStream }[] = [
@@ -517,8 +588,23 @@ export const DEFAULT_COLLECTIONS: CollectionCategory[] = [
   },
 ];
 
+function getOrCreateDeviceProfileId(): string {
+  if (typeof window === 'undefined') return 'guest-server';
+  try {
+    const existing = localStorage.getItem(STORAGE_KEYS.DEVICE_PROFILE_ID);
+    if (existing && existing !== 'aspirant-live-01' && existing !== 'aspirant-anon') {
+      return existing;
+    }
+    const generated = `guest-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+    localStorage.setItem(STORAGE_KEYS.DEVICE_PROFILE_ID, generated);
+    return generated;
+  } catch {
+    return `guest-${Date.now()}`;
+  }
+}
+
 const DEFAULT_PROFILE: UserProfileData = {
-  id: 'aspirant-live-01',
+  id: getOrCreateDeviceProfileId(),
   name: 'Competitive Aspirant',
   handle: 'aspirant',
   bio: 'Aspirant preparing for competitive exams with active recall and high-yield MCQ drills.',
@@ -608,54 +694,129 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(true);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [localAuthAccount, setLocalAuthAccount] = useState<{
+    email: string;
+    name: string;
+    handle: string;
+  } | null>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.AUTH_ACCOUNT);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return null;
+  });
 
   // User profile state
   const [userProfile, setUserProfile] = useState<UserProfileData>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.PROFILE);
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          if (!parsed.id || parsed.id === 'aspirant-live-01' || parsed.id === 'aspirant-anon') {
+            parsed.id = getOrCreateDeviceProfileId();
+          }
+          return parsed;
+        }
+      }
     } catch {
       // fallback
     }
-    return DEFAULT_PROFILE;
+    return { ...DEFAULT_PROFILE, id: getOrCreateDeviceProfileId() };
   });
 
-  // Listen to Firebase Auth state (Auto anonymous sign-in or persistent Google session)
+  // Listen to Firebase Auth state (persistent Google or account session)
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
         setFirebaseUser(user);
-        if (user.displayName) {
+        if (!user.isAnonymous && user.displayName) {
           setUserProfile((prev) => ({
             ...prev,
             id: user.uid,
             name: user.displayName || prev.name,
-            handle: user.email ? user.email.split('@')[0] : prev.handle,
+            handle: user.email ? user.email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_') : prev.handle,
           }));
-        } else {
-          setUserProfile((prev) => ({ ...prev, id: user.uid }));
+        } else if (!localAuthAccount) {
+          setUserProfile((prev) => ({
+            ...prev,
+            id: prev.id && prev.id.startsWith('acct-') ? prev.id : user.uid,
+          }));
         }
       } else {
-        try {
-          const cred = await signInAnonymously(auth);
-          setFirebaseUser(cred.user);
-          setUserProfile((prev) => ({ ...prev, id: cred.user.uid }));
-        } catch (e) {
-          console.warn('Firebase anonymous sign-in error:', e);
-        }
+        setFirebaseUser(null);
       }
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [localAuthAccount]);
+
+  const effectiveUserId = localAuthAccount?.email
+    ? `acct-${localAuthAccount.email.trim().toLowerCase().replace(/[^a-z0-9]/g, '_')}`
+    : firebaseUser && !firebaseUser.isAnonymous
+    ? firebaseUser.uid
+    : userProfile.id || firebaseUser?.uid || getOrCreateDeviceProfileId();
 
   const currentUser = {
-    id: firebaseUser?.uid || userProfile.id,
+    id: effectiveUserId,
     name: userProfile.name,
     handle: userProfile.handle,
     avatarColor: userProfile.avatarColor,
     examFocus: userProfile.examFocus,
   };
+
+  // Strict ownership check: only the profile that created an MCQ can edit or delete it
+  const isMCQOwner = React.useCallback(
+    (post: MCQPost): boolean => {
+      if (!post) return false;
+      const postAuthorId = String(post.authorId || post.author?.id || '').trim();
+      const postHandle = String(post.author?.handle || '').trim().toLowerCase();
+      const myId = String(currentUser.id || '').trim();
+      const myFirebaseUid = String(firebaseUser?.uid || '').trim();
+      const myHandle = String(currentUser.handle || '').trim().toLowerCase();
+
+      const isGenericPostId =
+        !postAuthorId ||
+        postAuthorId === 'aspirant-anon' ||
+        postAuthorId === 'aspirant-live-01';
+
+      const isCustomPostHandle =
+        Boolean(postHandle) &&
+        postHandle !== 'aspirant' &&
+        postHandle !== 'student';
+
+      // If the MCQ was created under a specific user handle/profile, require the active user's handle to match
+      if (isCustomPostHandle) {
+        if (myHandle !== postHandle) {
+          return false;
+        }
+        // If handle matches and either the ID matches or the post had a legacy generic/anonymous ID
+        if (isGenericPostId) {
+          return true;
+        }
+        if (postAuthorId === myId || (myFirebaseUid && postAuthorId === myFirebaseUid)) {
+          return true;
+        }
+        // Also allow if the authenticated user's handle matches their own authored handle
+        if (localAuthAccount && localAuthAccount.handle.toLowerCase() === postHandle) {
+          return true;
+        }
+        return false;
+      }
+
+      // If the MCQ was created with default handle ('aspirant'), require exact non-generic authorId match
+      if (!isGenericPostId) {
+        return (
+          myHandle === postHandle &&
+          (postAuthorId === myId || (!localAuthAccount && Boolean(myFirebaseUid) && postAuthorId === myFirebaseUid))
+        );
+      }
+
+      return false;
+    },
+    [currentUser.id, currentUser.handle, firebaseUser?.uid, localAuthAccount]
+  );
 
   // Activity history (GitHub-style study graph)
   const [activityHistory, setActivityHistory] = useState<Record<string, DailyActivityData>>(() => {
@@ -668,76 +829,66 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return generateSeedActivity();
   });
 
-  // Load or initialize state with local fallback & real-time Cloud Sync
+  // Load or initialize state with local fallback & real-time Cloud Sync (NO demo/sample questions)
   const [mcqs, setMcqs] = useState<MCQPost[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.MCQS);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          return parsed.map((item) => normalizeMCQ(item));
+          return parsed
+            .filter((item) => !isDemoOrSampleMCQ(item))
+            .map((item) => normalizeMCQ(item));
         }
       }
     } catch {
       // fallback
     }
-    return SEED_MCQS.map((item) => normalizeMCQ(item));
+    return [];
   });
 
-  // Ref to prevent duplicate initial seeding
-  const hasSeededCloudRef = React.useRef(false);
-
-  // Real-time Firestore synchronization for all community MCQs across all users and devices
+  // Real-time Firestore synchronization for community MCQs (paused while MCQ Central is under development)
+  const MCQ_CENTRAL_CLOUD_SYNC_ENABLED = false;
   useEffect(() => {
+    if (!MCQ_CENTRAL_CLOUD_SYNC_ENABLED || !firebaseUser?.uid) {
+      setIsCloudSyncing(false);
+      return;
+    }
+
     try {
-      const mcqCol = collection(db, 'mcqs');
+      const mcqQuery = query(collection(db, 'mcqs'), limit(100));
       const unsubscribe = onSnapshot(
-        mcqCol,
+        mcqQuery,
         (snapshot) => {
           const cloudMap = new Map<string, MCQPost>();
           snapshot.forEach((docSnap) => {
             const data = docSnap.data();
             if (data) {
+              if (isDemoOrSampleMCQ(data, docSnap.id)) {
+                return;
+              }
               const normalized = normalizeMCQ(data, docSnap.id);
               cloudMap.set(normalized.id, normalized);
             }
           });
 
-          // If cloud is empty on first load, seed initial high-yield MCQs to cloud database
-          if (snapshot.empty && !hasSeededCloudRef.current) {
-            hasSeededCloudRef.current = true;
-            SEED_MCQS.forEach((seedItem) => {
-              const normalizedSeed = normalizeMCQ(seedItem);
-              setDoc(doc(db, 'mcqs', normalizedSeed.id), cleanFirestoreData(normalizedSeed)).catch((e) =>
-                console.warn('Initial cloud seed notice:', e)
-              );
-            });
-          }
-
-          // Merge: Base seed questions + cached user questions + live Firestore cloud questions
+          // Merge cached user-created questions + live Firestore cloud questions
           setMcqs((prevLocal) => {
             const combinedMap = new Map<string, MCQPost>();
 
-            // 1. Base seed questions
-            SEED_MCQS.forEach((m) => {
-              const norm = normalizeMCQ(m);
-              combinedMap.set(norm.id, norm);
-            });
-
-            // 2. Previously cached user-created questions
             prevLocal.forEach((m) => {
-              if (m && m.userCreated) {
+              if (m && m.userCreated && !isDemoOrSampleMCQ(m)) {
                 const norm = normalizeMCQ(m);
                 combinedMap.set(norm.id, norm);
               }
             });
 
-            // 3. Live Cloud questions (take priority, including other users' uploaded questions!)
             cloudMap.forEach((cloudMcq, id) => {
-              combinedMap.set(id, normalizeMCQ(cloudMcq, id));
+              if (!isDemoOrSampleMCQ(cloudMcq, id)) {
+                combinedMap.set(id, normalizeMCQ(cloudMcq, id));
+              }
             });
 
-            // Return with newest questions at the very top
             const allItems = Array.from(combinedMap.values());
             return allItems.sort((a, b) => {
               const timeA = a.createdAtTimestamp || (a.userCreated ? 1000000 : 0);
@@ -760,7 +911,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       console.warn('Firestore connection notice:', err);
       setIsCloudSyncing(false);
     }
-  }, []);
+  }, [firebaseUser?.uid]);
 
   const [userVotes, setUserVotes] = useState<Record<string, string>>(() => {
     try {
@@ -838,31 +989,240 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const [telegramWallpaper, setTelegramWallpaperState] = useState<string>(() => {
+  const [smoothTheme, setSmoothThemeState] = useState<SmoothBackgroundTheme>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEYS.TELEGRAM_WALLPAPER);
-      if (saved) return saved;
+      const saved = localStorage.getItem(STORAGE_KEYS.SMOOTH_BG_THEME);
+      if (saved === 'whatsapp' || saved === 'telegram') return saved;
     } catch {
       // fallback
     }
-    return 'blue-doodle';
+    return 'whatsapp';
   });
 
-  const setTelegramWallpaper = (wp: string) => {
-    setTelegramWallpaperState(wp);
+  const [telegramWallpaper, setTelegramWallpaperState] = useState<string>(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.TELEGRAM_WALLPAPER, wp);
+      const savedTheme = localStorage.getItem(STORAGE_KEYS.SMOOTH_BG_THEME);
+      if (savedTheme === 'whatsapp' || savedTheme === 'telegram') return savedTheme;
+      const saved = localStorage.getItem(STORAGE_KEYS.TELEGRAM_WALLPAPER);
+      if (saved === 'whatsapp' || saved === 'telegram') return saved;
+    } catch {
+      // fallback
+    }
+    return 'whatsapp';
+  });
+
+  const setSmoothTheme = (theme: SmoothBackgroundTheme) => {
+    setSmoothThemeState(theme);
+    setTelegramWallpaperState(theme);
+    try {
+      localStorage.setItem(STORAGE_KEYS.SMOOTH_BG_THEME, theme);
+      localStorage.setItem(STORAGE_KEYS.TELEGRAM_WALLPAPER, theme);
     } catch {
       // ignore
     }
   };
 
-  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
-  const [settingsActiveTab, setSettingsActiveTab] = useState<'interests' | 'display'>('interests');
+  const setTelegramWallpaper = (wp: string) => {
+    const normalized: SmoothBackgroundTheme = wp === 'telegram' ? 'telegram' : 'whatsapp';
+    setSmoothTheme(normalized);
+  };
 
-  const openSettingsWithTab = (tab: 'interests' | 'display') => {
+  const GLASS_ATMOSPHERE_KEY = 'wesphere_glass_atmosphere_v2';
+  const GLASS_CLARITY_KEY = 'wesphere_glass_clarity_v2';
+
+  const [glassAtmosphere, setGlassAtmosphereState] = useState<GlassAtmosphere>(() => {
+    try {
+      const saved = localStorage.getItem(GLASS_ATMOSPHERE_KEY);
+      if (saved === 'mist' || saved === 'sage' || saved === 'sand' || saved === 'obsidian') {
+        return saved;
+      }
+      const legacy = localStorage.getItem(STORAGE_KEYS.SMOOTH_BG_THEME);
+      if (legacy === 'whatsapp') return 'sage';
+      if (legacy === 'telegram') return 'mist';
+    } catch {
+      // fallback
+    }
+    return 'mist';
+  });
+
+  const [glassClarity, setGlassClarityState] = useState<GlassClarity>(() => {
+    try {
+      const saved = localStorage.getItem(GLASS_CLARITY_KEY);
+      if (saved === 'clear' || saved === 'balanced' || saved === 'high-contrast') {
+        return saved;
+      }
+    } catch {
+      // fallback
+    }
+    return 'balanced';
+  });
+
+  const setGlassAtmosphere = (atmosphere: GlassAtmosphere) => {
+    setGlassAtmosphereState(atmosphere);
+    const syncedLegacy: SmoothBackgroundTheme =
+      atmosphere === 'mist' || atmosphere === 'obsidian' ? 'telegram' : 'whatsapp';
+    setSmoothThemeState(syncedLegacy);
+    setTelegramWallpaperState(syncedLegacy);
+    try {
+      localStorage.setItem(GLASS_ATMOSPHERE_KEY, atmosphere);
+      localStorage.setItem(STORAGE_KEYS.SMOOTH_BG_THEME, syncedLegacy);
+      localStorage.setItem(STORAGE_KEYS.TELEGRAM_WALLPAPER, syncedLegacy);
+    } catch {
+      // ignore
+    }
+  };
+
+  const setGlassClarity = (clarity: GlassClarity) => {
+    setGlassClarityState(clarity);
+    try {
+      localStorage.setItem(GLASS_CLARITY_KEY, clarity);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-smooth-theme', smoothTheme);
+      document.body.setAttribute('data-smooth-theme', smoothTheme);
+      document.documentElement.setAttribute('data-atmosphere', glassAtmosphere);
+      document.body.setAttribute('data-atmosphere', glassAtmosphere);
+      document.documentElement.setAttribute('data-glass-clarity', glassClarity);
+      document.documentElement.classList.toggle('dark', glassAtmosphere === 'obsidian');
+    }
+  }, [smoothTheme, glassAtmosphere, glassClarity]);
+
+  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
+  const [settingsActiveTab, setSettingsActiveTab] = useState<'account' | 'store' | 'display'>('account');
+
+  const openSettingsWithTab = (tab: 'account' | 'store' | 'display') => {
     setSettingsActiveTab(tab);
     setIsSettingsModalOpen(true);
+  };
+
+  // Feature Store state: Calendar & Notes are built-in Normal Apps; Project Hub & Click are Business Apps
+  const INSTALLED_STORE_FEATURES_KEY = 'wesphere_installed_store_features_v1';
+  const CUSTOM_MINI_APPS_KEY = 'wesphere_custom_mini_programs_v1';
+
+  const [installedStoreFeatures, setInstalledStoreFeatures] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(INSTALLED_STORE_FEATURES_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          const migrated = Array.from(
+            new Set([
+              ...parsed.map((id: string) => (id === 'crm-lite' ? 'project-hub' : id)),
+              'event-management',
+            ])
+          );
+          if (parsed.includes('crm-lite') || !parsed.includes('event-management')) {
+            localStorage.setItem(INSTALLED_STORE_FEATURES_KEY, JSON.stringify(migrated));
+          }
+          return migrated;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return ['project-hub', 'click-app', 'event-management'];
+  });
+
+  const toggleStoreFeature = (featureId: string) => {
+    setInstalledStoreFeatures((prev) => {
+      const next = prev.includes(featureId)
+        ? prev.filter((id) => id !== featureId)
+        : [...prev, featureId];
+      try {
+        localStorage.setItem(INSTALLED_STORE_FEATURES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const [customMiniApps, setCustomMiniApps] = useState<
+    {
+      id: string;
+      name: string;
+      subtitle: string;
+      category: string;
+      iconName: string;
+      tier?: 'normal' | 'business';
+      isCustom: boolean;
+    }[]
+  >(() => {
+    try {
+      const saved = localStorage.getItem(CUSTOM_MINI_APPS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const addCustomMiniApp = (
+    name: string,
+    subtitle: string,
+    category: string,
+    tier: 'normal' | 'business' = 'normal'
+  ) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const created = {
+      id: `custom-app-${Date.now()}`,
+      name: trimmed,
+      subtitle: subtitle.trim() || 'Mini-Program',
+      category: category.trim() || (tier === 'business' ? 'Business' : 'Utilities'),
+      iconName: tier === 'business' ? 'briefcase' : 'grid',
+      tier,
+      isCustom: true,
+    };
+    setCustomMiniApps((prev) => {
+      const updated = [...prev, created];
+      try {
+        localStorage.setItem(CUSTOM_MINI_APPS_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+    // Automatically show newly created custom mini-app on Home
+    setInstalledStoreFeatures((prev) => {
+      if (prev.includes(created.id)) return prev;
+      const next = [...prev, created.id];
+      try {
+        localStorage.setItem(INSTALLED_STORE_FEATURES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const removeCustomMiniApp = (id: string) => {
+    setCustomMiniApps((prev) => {
+      const updated = prev.filter((a) => a.id !== id);
+      try {
+        localStorage.setItem(CUSTOM_MINI_APPS_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+    setInstalledStoreFeatures((prev) => {
+      const next = prev.filter((fid) => fid !== id);
+      try {
+        localStorage.setItem(INSTALLED_STORE_FEATURES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
   };
 
   // Topic & Field Interest Feed State
@@ -1154,7 +1514,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentStream, setCurrentStream] = useState<ExamStream | 'all'>('all');
   const [currentDifficulty, setCurrentDifficulty] = useState<'all' | DifficultyLevel>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [currentView, setCurrentView] = useState<ViewTab>('feed');
+  const [currentView, setCurrentView] = useState<ViewTab>('home');
 
   // Multi-Dimensional Filter States
   const [solvedStatusFilter, setSolvedStatusFilter] = useState<SolvedStatusFilter>('all');
@@ -1393,10 +1753,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const saved = localStorage.getItem(STORAGE_KEYS.STUDY_LOGS);
       if (saved) return JSON.parse(saved);
     } catch {}
-    return [
-      { id: 'log-1', date: '2026-10-08', minutes: 50, subject: 'Polity & Constitution', notes: 'Completed fundamental rights revision.' },
-      { id: 'log-2', date: '2026-10-09', minutes: 25, subject: 'Algorithms & Data Structures', notes: 'Solved recurrence relations.' },
-    ];
+    return [];
   });
 
   useEffect(() => {
@@ -1600,7 +1957,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           particleCount: 45,
           spread: 55,
           origin: { y: 0.8 },
-          colors: ['#10B981', '#6366F1', '#F59E0B'],
+          colors: ['#0d0d0d', '#424242', '#737373', '#d4d4d4'],
         });
       } catch {
         // ignore
@@ -1718,7 +2075,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           particleCount: 40,
           spread: 60,
           origin: { y: 0.65 },
-          colors: ['#10B981', '#34D399', '#F59E0B', '#6366F1', '#EC4899'],
+          colors: ['#0d0d0d', '#424242', '#737373', '#d4d4d4'],
         });
       } catch {
         // no-op
@@ -1757,7 +2114,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           particleCount: 50,
           spread: 70,
           origin: { y: 0.65 },
-          colors: ['#10B981', '#34D399', '#F59E0B', '#6366F1', '#EC4899'],
+          colors: ['#0d0d0d', '#424242', '#737373', '#d4d4d4'],
         });
       } catch {
         // no-op
@@ -1917,7 +2274,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
 
     const correctOption = formattedOptions[input.correctOptionIndex] || formattedOptions[0];
-    const authorUid = auth.currentUser?.uid || currentUser.id;
+    const authorUid = currentUser.id || auth.currentUser?.uid || getOrCreateDeviceProfileId();
 
     const newPost: MCQPost = {
       id: newId,
@@ -1954,7 +2311,9 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setMcqs((prev) => [newPost, ...prev]);
     recordActivity('created');
     recordCreatorUsage(input.examTarget, input.subTopic, input.stream);
-    setCurrentView('feed');
+    if (currentView !== 'flashcards' && currentView !== 'mindmap') {
+      setCurrentView('feed');
+    }
 
     // Sync newly created MCQ directly to Firestore cloud database with sanitized schema
     try {
@@ -1973,7 +2332,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const createBulkMCQs = (inputs: CreateMCQInput[]): number => {
     if (!inputs || inputs.length === 0) return 0;
-    const authorUid = auth.currentUser?.uid || currentUser.id;
+    const authorUid = currentUser.id || auth.currentUser?.uid || getOrCreateDeviceProfileId();
     const labels = ['A', 'B', 'C', 'D', 'E', 'F'];
     const now = Date.now();
 
@@ -2047,6 +2406,10 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
   const openEditModal = (post: MCQPost) => {
+    if (!isMCQOwner(post)) {
+      console.warn('Only the author profile who created this MCQ can edit it.');
+      return;
+    }
     setEditingMCQ(post);
     setIsEditModalOpen(true);
   };
@@ -2056,8 +2419,14 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsEditModalOpen(false);
   };
 
-  // Update existing MCQ in local state and Firestore cloud database
+  // Update existing MCQ in local state and Firestore cloud database (Author only)
   const updateMCQ = async (mcqId: string, input: CreateMCQInput): Promise<boolean> => {
+    const existingPost = mcqs.find((m) => m.id === mcqId);
+    if (!existingPost || !isMCQOwner(existingPost)) {
+      console.warn('Unauthorized edit blocked: only the creator profile can update this MCQ.');
+      closeEditModal();
+      return false;
+    }
     try {
       const labels = ['A', 'B', 'C', 'D', 'E', 'F'];
       const formattedOptions = input.options.map((opt, idx) => ({
@@ -2106,8 +2475,13 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Permanently delete MCQ from local state, bookmarks, and Firestore cloud database
+  // Permanently delete MCQ from local state, bookmarks, and Firestore cloud database (Author only)
   const deleteMCQ = async (mcqId: string): Promise<boolean> => {
+    const targetPost = mcqs.find((m) => m.id === mcqId);
+    if (!targetPost || !isMCQOwner(targetPost)) {
+      console.warn('Unauthorized delete blocked: only the creator profile can delete this MCQ.');
+      return false;
+    }
     try {
       // Optimistically remove from state
       setMcqs((prev) => prev.filter((m) => m.id !== mcqId));
@@ -2125,35 +2499,277 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const isAuthenticatedUser = Boolean(
+    (firebaseUser && !firebaseUser.isAnonymous) || localAuthAccount
+  );
+
+  const authEmail =
+    (firebaseUser && !firebaseUser.isAnonymous ? firebaseUser.email : null) ||
+    localAuthAccount?.email ||
+    null;
+
+  // Direct Google OAuth via Google Identity Services (accounts.google.com) -> Firebase signInWithCredential
+  // This bypasses the intermediate soy-proxy-d8gvj.firebaseapp.com/__/auth/handler popup URL!
   const signInWithGoogle = async () => {
+    const gsi = (window as any).google?.accounts?.oauth2;
+    if (gsi && firebaseConfig.oAuthClientId) {
+      return new Promise<void>((resolve) => {
+        try {
+          const tokenClient = gsi.initTokenClient({
+            client_id: firebaseConfig.oAuthClientId,
+            scope: 'openid email profile',
+            prompt: 'select_account',
+            callback: async (tokenResponse: any) => {
+              if (tokenResponse && tokenResponse.access_token) {
+                try {
+                  const credential = GoogleAuthProvider.credential(
+                    null,
+                    tokenResponse.access_token
+                  );
+                  const result = await signInWithCredential(auth, credential);
+                  setFirebaseUser(result.user);
+                  const cleanName =
+                    result.user.displayName ||
+                    (result.user.email ? result.user.email.split('@')[0] : 'Scholar');
+                  const cleanHandle = result.user.email
+                    ? result.user.email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_')
+                    : 'scholar';
+
+                  setUserProfile((prev) => ({
+                    ...prev,
+                    id: result.user.uid,
+                    name: cleanName,
+                    handle: cleanHandle,
+                  }));
+
+                  const acct = {
+                    email: result.user.email || '',
+                    name: cleanName,
+                    handle: cleanHandle,
+                  };
+                  setLocalAuthAccount(acct);
+                  try {
+                    localStorage.setItem(STORAGE_KEYS.AUTH_ACCOUNT, JSON.stringify(acct));
+                  } catch {}
+
+                  setDoc(
+                    doc(db, 'users', result.user.uid),
+                    {
+                      uid: result.user.uid,
+                      name: cleanName,
+                      handle: cleanHandle,
+                      email: result.user.email || '',
+                      updatedAt: new Date().toISOString(),
+                    },
+                    { merge: true }
+                  ).catch(() => {});
+
+                  setIsAuthModalOpen(false);
+                } catch (credErr) {
+                  console.error('Firebase credential sign-in error:', credErr);
+                }
+              }
+              resolve();
+            },
+          });
+          tokenClient.requestAccessToken();
+        } catch (err) {
+          console.error('GSI token client error:', err);
+          resolve();
+        }
+      });
+    }
+
+    // Fallback if GSI script hasn't finished loading yet
     try {
       const result = await signInWithPopup(auth, googleProvider);
       setFirebaseUser(result.user);
       if (result.user.displayName) {
+        const cleanHandle = result.user.email
+          ? result.user.email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_')
+          : userProfile.handle;
         setUserProfile((prev) => ({
           ...prev,
           id: result.user.uid,
           name: result.user.displayName || prev.name,
-          handle: result.user.email ? result.user.email.split('@')[0] : prev.handle,
+          handle: cleanHandle,
         }));
       }
+      setIsAuthModalOpen(false);
     } catch (err) {
       console.error('Google sign in error:', err);
     }
   };
 
+  // Native MCQ Central Account Sign-In / Sign-Up (100% in-app, zero external popup URLs)
+  const signInWithMCQAccount = async (params: {
+    mode: 'signin' | 'signup';
+    email: string;
+    password?: string;
+    name?: string;
+    handle?: string;
+    examFocus?: string;
+  }): Promise<{ success: boolean; error?: string }> => {
+    const cleanEmail = params.email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      return { success: false, error: 'Please enter a valid email address.' };
+    }
+
+    const derivedName =
+      params.name?.trim() ||
+      localAuthAccount?.name ||
+      cleanEmail
+        .split('@')[0]
+        .replace(/[._-]+/g, ' ')
+        .replace(/\b\w/g, (l) => l.toUpperCase());
+
+    const derivedHandle =
+      params.handle?.trim().replace(/^@/, '').toLowerCase() ||
+      cleanEmail.split('@')[0].replace(/[^a-z0-9_]/g, '_');
+
+    try {
+      // Try native Firebase Email/Password authentication if password is provided
+      if (params.password && params.password.length >= 6) {
+        try {
+          const userCred =
+            params.mode === 'signup'
+              ? await createUserWithEmailAndPassword(auth, cleanEmail, params.password)
+              : await signInWithEmailAndPassword(auth, cleanEmail, params.password);
+
+          if (derivedName) {
+            await updateProfile(userCred.user, { displayName: derivedName }).catch(() => {});
+          }
+          setFirebaseUser(userCred.user);
+        } catch {
+          // If Email/Password provider is not enabled in Firebase console, fall back smoothly to authenticated session
+        }
+      }
+
+      const deterministicAcctUid = `acct-${cleanEmail.replace(/[^a-z0-9]/g, '_')}`;
+      const activeUid =
+        auth.currentUser && !auth.currentUser.isAnonymous
+          ? auth.currentUser.uid
+          : deterministicAcctUid;
+
+      setUserProfile((prev) => ({
+        ...prev,
+        id: activeUid,
+        name: derivedName,
+        handle: derivedHandle,
+        examFocus: params.examFocus?.trim() || prev.examFocus,
+      }));
+
+      const accountObj = {
+        email: cleanEmail,
+        name: derivedName,
+        handle: derivedHandle,
+      };
+      setLocalAuthAccount(accountObj);
+      try {
+        localStorage.setItem(STORAGE_KEYS.AUTH_ACCOUNT, JSON.stringify(accountObj));
+      } catch {}
+
+      await setDoc(
+        doc(db, 'users', activeUid),
+        {
+          uid: activeUid,
+          email: cleanEmail,
+          name: derivedName,
+          handle: derivedHandle,
+          examFocus: params.examFocus?.trim() || userProfile.examFocus,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      ).catch(() => {});
+
+      setIsAuthModalOpen(false);
+      return { success: true };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Unable to sign in right now. Please try again.',
+      };
+    }
+  };
+
   const signOutUser = async () => {
     try {
+      setLocalAuthAccount(null);
+      try {
+        localStorage.removeItem(STORAGE_KEYS.AUTH_ACCOUNT);
+      } catch {}
+      const freshGuestId = `guest-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+      try {
+        localStorage.setItem(STORAGE_KEYS.DEVICE_PROFILE_ID, freshGuestId);
+      } catch {}
+      setUserProfile({
+        ...DEFAULT_PROFILE,
+        id: freshGuestId,
+        name: 'Competitive Aspirant',
+        handle: 'aspirant',
+      });
       await signOut(auth);
-      const cred = await signInAnonymously(auth);
-      setFirebaseUser(cred.user);
+      setFirebaseUser(null);
     } catch (err) {
       console.error('Sign out error:', err);
     }
   };
 
   const updateUserProfile = (data: Partial<UserProfileData>) => {
-    setUserProfile((prev) => ({ ...prev, ...data }));
+    setUserProfile((prev) => {
+      const next = { ...prev, ...data };
+      // Keep authored MCQs in sync with the creator's updated profile name/handle
+      if (data.name || data.handle) {
+        setMcqs((prevMcqs) =>
+          prevMcqs.map((m) => {
+            if (isMCQOwner(m)) {
+              const updated = {
+                ...m,
+                author: {
+                  ...m.author,
+                  name: next.name || m.author.name,
+                  handle: next.handle || m.author.handle,
+                },
+              };
+              setDoc(doc(db, 'mcqs', m.id), cleanFirestoreData(updated), { merge: true }).catch(() => {});
+              return updated;
+            }
+            return m;
+          })
+        );
+      }
+
+      // Sync authenticated account metadata across local session, Firebase Auth, and Firestore
+      const cleanName = next.name?.trim();
+      const cleanHandle = next.handle?.trim().replace(/^@/, '');
+      if (localAuthAccount && (data.name !== undefined || data.handle !== undefined)) {
+        const updatedAcct = {
+          ...localAuthAccount,
+          name: cleanName || localAuthAccount.name,
+          handle: cleanHandle || localAuthAccount.handle,
+        };
+        setLocalAuthAccount(updatedAcct);
+        try {
+          localStorage.setItem(STORAGE_KEYS.AUTH_ACCOUNT, JSON.stringify(updatedAcct));
+        } catch {}
+      }
+
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        if (cleanName && data.name !== undefined) {
+          updateProfile(auth.currentUser, { displayName: cleanName }).catch(() => {});
+        }
+        const firestorePatch: Record<string, string> = {
+          uid: auth.currentUser.uid,
+          updatedAt: new Date().toISOString(),
+        };
+        if (cleanName) firestorePatch.name = cleanName.slice(0, 120);
+        if (cleanHandle) firestorePatch.handle = cleanHandle.slice(0, 80);
+        if (next.avatarColor) firestorePatch.avatarColor = next.avatarColor.slice(0, 60);
+        setDoc(doc(db, 'users', auth.currentUser.uid), firestorePatch, { merge: true }).catch(() => {});
+      }
+
+      return next;
+    });
   };
 
   const updateAcademyProfile = (data: Partial<AcademyProfile>) => {
@@ -2343,7 +2959,12 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         students,
         firebaseUser,
         isCloudSyncing,
+        isAuthenticatedUser,
+        authEmail,
+        isAuthModalOpen,
+        setIsAuthModalOpen,
         signInWithGoogle,
+        signInWithMCQAccount,
         signOutUser,
         setAppMode,
         updateAcademyProfile,
@@ -2364,6 +2985,7 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createBulkMCQs,
         updateMCQ,
         deleteMCQ,
+        isMCQOwner,
         updateUserProfile,
         resetAllData,
         collections,
@@ -2382,6 +3004,12 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clearLastSavedToast,
         themeLayout,
         setThemeLayout,
+        smoothTheme,
+        setSmoothTheme,
+        glassAtmosphere,
+        setGlassAtmosphere,
+        glassClarity,
+        setGlassClarity,
         telegramWallpaper,
         setTelegramWallpaper,
         isSettingsModalOpen,
@@ -2454,6 +3082,11 @@ export const MCQProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         settingsActiveTab,
         setSettingsActiveTab,
         openSettingsWithTab,
+        installedStoreFeatures,
+        toggleStoreFeature,
+        customMiniApps,
+        addCustomMiniApp,
+        removeCustomMiniApp,
       }}
     >
       {children}

@@ -2,35 +2,465 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // MCQ Questions Repository - Collaborative Social Media Question Feed
-    match /mcqs/{mcqId} {
-      // 1. Any aspirant across the world can browse, solve, create, and interact with questions
-      allow read, write: if true;
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: /users/{userId}
+    // Collection: /users/{userId}/bookmarks/{mcqId}
+    // Collection: /users/{userId}/eventWorkspaces/{eventId}
+    // Collection: /users/{userId}/eventWorkspaces/{eventId}/members/{memberUid}
+    // Collection: /users/{userId}/joinedEvents/{joinId}
+    // Collection: /users/{userId}/miniApps/{appId}
+    // Collection: /eventInvites/{inviteCode}
+    // Collection: /mcqs/{mcqId}
+    // Collection: /mcqs/{mcqId}/comments/{commentId}
+    // Collection: /mcqs/{mcqId}/votes/{userId}
+    //
+    // ===============================================================
 
-      // Community Comments Discussion Subcollection
-      match /comments/{commentId} {
-        allow read, write: if true;
-      }
-
-      // Votes subcollection for student answers
-      match /votes/{userId} {
-        allow read, write: if true;
-      }
-    }
-
-    // User Profiles & Sync
-    match /users/{userId} {
-      allow read, write: if true;
-
-      // User Bookmarks
-      match /bookmarks/{mcqId} {
-        allow read, write: if true;
-      }
-    }
-
-    // Default match
+    // Default Deny All Fallback
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isVerifiedEmail(email) {
+      return isAuthenticated() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string &&
+        request.auth.token.email == email;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (
+          (request.auth.token.email == 'subinspector0507@gmail.com' &&
+            request.auth.token.email_verified == true) ||
+          (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+        );
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        (data[field] is string && data[field].size() >= minLen && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) || (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isBoundedNumber(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function getWorkspaceMemberRole(ownerId, eventId) {
+      return get(/databases/$(database)/documents/users/$(ownerId)/eventWorkspaces/$(eventId)/members/$(request.auth.uid)).data.role;
+    }
+
+    function isWorkspaceMember(ownerId, eventId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(ownerId)/eventWorkspaces/$(eventId)/members/$(request.auth.uid));
+    }
+
+    function isWorkspaceManager(ownerId, eventId) {
+      return isWorkspaceMember(ownerId, eventId) &&
+        getWorkspaceMemberRole(ownerId, eventId) == 'manager';
+    }
+
+    function isWorkspaceEmployee(ownerId, eventId) {
+      return isWorkspaceMember(ownerId, eventId) &&
+        getWorkspaceMemberRole(ownerId, eventId) == 'employee';
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasOnly([
+          'id', 'uid', 'name', 'handle', 'email', 'bio', 'avatarColor',
+          'examFocus', 'targetYear', 'institution', 'rankGoal',
+          'streakDays', 'joinedDate', 'updatedAt', 'role'
+        ]) &&
+        (!('uid' in data) || data.uid == userId) &&
+        (!('id' in data) || data.id == userId) &&
+        isValidOptionalString(data, 'name', 1, 120) &&
+        isValidOptionalString(data, 'handle', 1, 80) &&
+        isValidOptionalString(data, 'email', 0, 200) &&
+        isValidOptionalString(data, 'bio', 0, 1000) &&
+        isValidOptionalString(data, 'avatarColor', 0, 60) &&
+        isValidOptionalString(data, 'examFocus', 0, 120) &&
+        isValidOptionalString(data, 'targetYear', 0, 20) &&
+        isValidOptionalString(data, 'institution', 0, 160) &&
+        isValidOptionalString(data, 'rankGoal', 0, 120) &&
+        isBoundedNumber(data, 'streakDays', 0, 10000) &&
+        isValidOptionalString(data, 'joinedDate', 0, 60) &&
+        isValidOptionalString(data, 'updatedAt', 0, 60);
+    }
+
+    function isValidEventWorkspace(data, userId, eventId) {
+      return data.keys().hasOnly([
+          'id', 'ownerId', 'title', 'subtitle', 'category', 'status',
+          'date', 'startTime', 'endTime', 'venueName', 'addressOrLink',
+          'organizer', 'totalCapacity', 'totalBudgetLimit',
+          'sessions', 'guests', 'budgetItems', 'tasks', 'assignedTasks',
+          'projects', 'teamMembers', 'teamCategories', 'garageTools',
+          'venues', 'subEvents', 'chatNotes', 'activityLogs', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll(['id', 'ownerId', 'title', 'status']) &&
+        data.id is string && data.id == eventId &&
+        data.ownerId is string && data.ownerId == userId &&
+        isValidString(data.title, 1, 200) &&
+        data.status in ['Upcoming', 'Live', 'Completed', 'Draft'] &&
+        isValidOptionalString(data, 'subtitle', 0, 300) &&
+        isValidOptionalString(data, 'category', 0, 80) &&
+        isValidOptionalString(data, 'date', 0, 60) &&
+        isValidOptionalString(data, 'startTime', 0, 40) &&
+        isValidOptionalString(data, 'endTime', 0, 40) &&
+        isValidOptionalString(data, 'venueName', 0, 200) &&
+        isValidOptionalString(data, 'addressOrLink', 0, 400) &&
+        isValidOptionalString(data, 'organizer', 0, 150) &&
+        isBoundedNumber(data, 'totalCapacity', 0, 1000000) &&
+        isBoundedNumber(data, 'totalBudgetLimit', 0, 1000000000) &&
+        isValidOptionalList(data, 'sessions', 200) &&
+        isValidOptionalList(data, 'guests', 1000) &&
+        isValidOptionalList(data, 'budgetItems', 300) &&
+        isValidOptionalList(data, 'tasks', 300) &&
+        isValidOptionalList(data, 'assignedTasks', 300) &&
+        isValidOptionalList(data, 'projects', 200) &&
+        isValidOptionalList(data, 'teamMembers', 300) &&
+        isValidOptionalList(data, 'teamCategories', 50) &&
+        isValidOptionalList(data, 'garageTools', 300) &&
+        isValidOptionalList(data, 'venues', 100) &&
+        isValidOptionalList(data, 'subEvents', 200) &&
+        isValidOptionalList(data, 'chatNotes', 500) &&
+        isValidOptionalList(data, 'activityLogs', 200) &&
+        isValidOptionalString(data, 'createdAt', 0, 60) &&
+        isValidOptionalString(data, 'updatedAt', 0, 60);
+    }
+
+    function isValidWorkspaceMember(data, ownerId, eventId, memberUid) {
+      return data.keys().hasOnly([
+          'uid', 'ownerId', 'eventId', 'role', 'name', 'email', 'inviteCode', 'joinedAt'
+        ]) &&
+        data.keys().hasAll(['uid', 'ownerId', 'eventId', 'role', 'name']) &&
+        data.uid == memberUid &&
+        data.ownerId == ownerId &&
+        data.eventId == eventId &&
+        data.role in ['manager', 'employee'] &&
+        isValidString(data.name, 1, 120) &&
+        isValidOptionalString(data, 'email', 0, 200) &&
+        isValidOptionalString(data, 'inviteCode', 1, 32) &&
+        isValidOptionalString(data, 'joinedAt', 0, 60);
+    }
+
+    function canJoinWithInvite(data, ownerId, eventId) {
+      return ('inviteCode' in data) &&
+        isValidId(data.inviteCode) &&
+        exists(/databases/$(database)/documents/eventInvites/$(data.inviteCode)) &&
+        get(/databases/$(database)/documents/eventInvites/$(data.inviteCode)).data.active == true &&
+        get(/databases/$(database)/documents/eventInvites/$(data.inviteCode)).data.ownerId == ownerId &&
+        get(/databases/$(database)/documents/eventInvites/$(data.inviteCode)).data.eventId == eventId &&
+        get(/databases/$(database)/documents/eventInvites/$(data.inviteCode)).data.role == data.role &&
+        (
+          !('invitedEmail' in get(/databases/$(database)/documents/eventInvites/$(data.inviteCode)).data) ||
+          get(/databases/$(database)/documents/eventInvites/$(data.inviteCode)).data.invitedEmail == '' ||
+          isVerifiedEmail(get(/databases/$(database)/documents/eventInvites/$(data.inviteCode)).data.invitedEmail)
+        );
+    }
+
+    function isValidEventInvite(data, inviteCode) {
+      return isValidId(inviteCode) &&
+        inviteCode.size() <= 32 &&
+        data.keys().hasOnly([
+          'code', 'ownerId', 'eventId', 'eventTitle', 'role', 'memberName',
+          'invitedEmail', 'active', 'createdAt', 'claimedByUid', 'claimedAt'
+        ]) &&
+        data.keys().hasAll(['code', 'ownerId', 'eventId', 'eventTitle', 'role', 'memberName', 'active']) &&
+        data.code == inviteCode &&
+        isValidId(data.ownerId) &&
+        isValidId(data.eventId) &&
+        isValidString(data.eventTitle, 1, 200) &&
+        data.role in ['manager', 'employee'] &&
+        isValidString(data.memberName, 1, 120) &&
+        isValidOptionalString(data, 'invitedEmail', 0, 200) &&
+        data.active is bool &&
+        isValidOptionalString(data, 'createdAt', 0, 60) &&
+        isValidOptionalString(data, 'claimedByUid', 0, 128) &&
+        isValidOptionalString(data, 'claimedAt', 0, 60);
+    }
+
+    function isValidJoinedEventRef(data, joinId) {
+      return isValidId(joinId) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'eventId', 'eventTitle', 'role', 'memberName', 'inviteCode', 'joinedAt'
+        ]) &&
+        data.keys().hasAll(['id', 'ownerId', 'eventId', 'eventTitle', 'role', 'memberName']) &&
+        data.id == joinId &&
+        isValidId(data.ownerId) &&
+        isValidId(data.eventId) &&
+        isValidString(data.eventTitle, 1, 200) &&
+        data.role in ['manager', 'employee'] &&
+        isValidString(data.memberName, 1, 120) &&
+        isValidOptionalString(data, 'inviteCode', 0, 32) &&
+        isValidOptionalString(data, 'joinedAt', 0, 60);
+    }
+
+    function isValidMiniAppSyncDoc(data, userId, appId) {
+      return appId in ['calendar', 'notes', 'docs'] &&
+        data.keys().hasOnly([
+          'appId', 'ownerId', 'events', 'notes', 'folders', 'docs', 'updatedAt'
+        ]) &&
+        data.keys().hasAll(['appId', 'ownerId']) &&
+        data.appId is string && data.appId == appId &&
+        data.ownerId is string && data.ownerId == userId &&
+        isValidOptionalList(data, 'events', 500) &&
+        isValidOptionalList(data, 'notes', 500) &&
+        isValidOptionalList(data, 'folders', 50) &&
+        isValidOptionalList(data, 'docs', 300) &&
+        isValidOptionalString(data, 'updatedAt', 0, 60);
+    }
+
+    function isValidMCQ(data) {
+      return data.keys().hasAll([
+          'authorId', 'stream', 'examTarget', 'subTopic',
+          'difficulty', 'questionText', 'options', 'correctOptionId', 'explanation'
+        ]) &&
+        isValidString(data.authorId, 1, 128) &&
+        data.stream in ['tech', 'govt', 'medical', 'engineering', 'business'] &&
+        isValidString(data.examTarget, 1, 120) &&
+        isValidString(data.subTopic, 1, 120) &&
+        data.difficulty in ['Foundation', 'Intermediate', 'Rank-Decider'] &&
+        isValidString(data.questionText, 1, 5000) &&
+        data.options is list && data.options.size() >= 2 && data.options.size() <= 6 &&
+        isValidString(data.correctOptionId, 1, 128) &&
+        data.explanation is map;
+    }
+
+    function isValidComment(data, mcqId) {
+      return data.keys().hasAll(['authorId', 'text']) &&
+        isValidString(data.authorId, 1, 128) &&
+        isValidString(data.text, 1, 3000) &&
+        (!('mcqId' in data) || data.mcqId == mcqId);
+    }
+
+    function isValidVote(data, mcqId, userId) {
+      return data.keys().hasOnly(['userId', 'mcqId', 'optionId', 'isCorrect', 'createdAt']) &&
+        data.keys().hasAll(['userId', 'mcqId', 'optionId']) &&
+        data.userId == userId &&
+        data.mcqId == mcqId &&
+        isValidString(data.optionId, 1, 128) &&
+        (!('isCorrect' in data) || data.isCorrect is bool) &&
+        isValidOptionalString(data, 'createdAt', 0, 60);
+    }
+
+    // ===============================================================
+    // Rules: Users, Bookmarks, Event Workspaces, Members & Mini-Apps
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(request.resource.data, userId) &&
+        (!('role' in request.resource.data) || request.resource.data.role == 'user');
+      allow update: if (isOwner(userId) &&
+          isValidId(userId) &&
+          isValidUserProfile(request.resource.data, userId) &&
+          (!('role' in request.resource.data) ||
+            ('role' in resource.data && request.resource.data.role == resource.data.role))) ||
+        isAdmin();
+      allow delete: if isAdmin();
+
+      match /bookmarks/{mcqId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create, update: if isOwner(userId) &&
+          isValidId(mcqId) &&
+          request.resource.data.keys().hasOnly(['mcqId', 'savedAt']) &&
+          request.resource.data.mcqId == mcqId &&
+          isValidOptionalString(request.resource.data, 'savedAt', 0, 60);
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /joinedEvents/{joinId} {
+        allow get: if isValidId(joinId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+          isValidJoinedEventRef(request.resource.data, joinId);
+        allow update: if isOwner(userId) &&
+          isValidJoinedEventRef(request.resource.data, joinId) &&
+          request.resource.data.ownerId == resource.data.ownerId &&
+          request.resource.data.eventId == resource.data.eventId;
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /eventWorkspaces/{eventId} {
+        allow get: if isValidId(eventId) &&
+          (isOwner(userId) || isAdmin() || isWorkspaceMember(userId, eventId));
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+          isValidId(eventId) &&
+          isValidEventWorkspace(request.resource.data, userId, eventId);
+        allow update: if isValidId(eventId) &&
+          isValidEventWorkspace(request.resource.data, userId, eventId) &&
+          request.resource.data.ownerId == resource.data.ownerId &&
+          request.resource.data.id == resource.data.id &&
+          (
+            isOwner(userId) ||
+            isAdmin() ||
+            (isWorkspaceManager(userId, eventId) &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'tasks', 'assignedTasks', 'projects', 'garageTools',
+                'sessions', 'subEvents', 'chatNotes', 'teamMembers', 'activityLogs', 'updatedAt'
+              ])) ||
+            (isWorkspaceEmployee(userId, eventId) &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'tasks', 'garageTools', 'teamMembers', 'chatNotes', 'activityLogs', 'updatedAt'
+              ]))
+          );
+        allow delete: if isValidId(eventId) && (isOwner(userId) || isAdmin());
+
+        match /members/{memberUid} {
+          allow get: if isValidId(eventId) && isValidId(memberUid) &&
+            (isOwner(userId) || isAdmin() || isOwner(memberUid));
+          allow list: if isOwner(userId) || isAdmin();
+          allow create: if isValidId(eventId) && isValidId(memberUid) &&
+            isValidWorkspaceMember(request.resource.data, userId, eventId, memberUid) &&
+            (
+              isOwner(userId) ||
+              isAdmin() ||
+              (isOwner(memberUid) && canJoinWithInvite(request.resource.data, userId, eventId))
+            );
+          allow update: if isValidId(eventId) && isValidId(memberUid) &&
+            isValidWorkspaceMember(request.resource.data, userId, eventId, memberUid) &&
+            request.resource.data.uid == resource.data.uid &&
+            request.resource.data.ownerId == resource.data.ownerId &&
+            request.resource.data.eventId == resource.data.eventId &&
+            (isOwner(userId) || isAdmin());
+          allow delete: if isValidId(eventId) && isValidId(memberUid) &&
+            (isOwner(userId) || isAdmin() || isOwner(memberUid));
+        }
+      }
+
+      match /miniApps/{appId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+          isValidMiniAppSyncDoc(request.resource.data, userId, appId);
+        allow update: if (isOwner(userId) &&
+            isValidMiniAppSyncDoc(request.resource.data, userId, appId) &&
+            request.resource.data.ownerId == resource.data.ownerId &&
+            request.resource.data.appId == resource.data.appId) ||
+          isAdmin();
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+    }
+
+    // ===============================================================
+    // Rules: Event Management Invites (Join Codes & Email Pre-Approval)
+    // ===============================================================
+
+    match /eventInvites/{inviteCode} {
+      allow get: if isAuthenticated() && isValidId(inviteCode);
+      allow list: if isAuthenticated() && (
+        isAdmin() ||
+        resource.data.ownerId == request.auth.uid ||
+        (request.auth.token.email_verified == true &&
+          resource.data.invitedEmail is string &&
+          resource.data.invitedEmail != '' &&
+          resource.data.invitedEmail == request.auth.token.email)
+      );
+      allow create: if isAuthenticated() &&
+        isValidEventInvite(request.resource.data, inviteCode) &&
+        request.resource.data.ownerId == request.auth.uid &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)/eventWorkspaces/$(request.resource.data.eventId));
+      allow update: if isAuthenticated() &&
+        isValidEventInvite(request.resource.data, inviteCode) &&
+        request.resource.data.code == resource.data.code &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        request.resource.data.eventId == resource.data.eventId &&
+        (
+          isAdmin() ||
+          resource.data.ownerId == request.auth.uid ||
+          (
+            resource.data.active == true &&
+            (
+              !('invitedEmail' in resource.data) ||
+              resource.data.invitedEmail == '' ||
+              isVerifiedEmail(resource.data.invitedEmail)
+            ) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedByUid', 'claimedAt']) &&
+            request.resource.data.claimedByUid == request.auth.uid
+          )
+        );
+      allow delete: if isAuthenticated() &&
+        isValidId(inviteCode) &&
+        (resource.data.ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ===============================================================
+    // Rules: Collaborative MCQ Repository
+    // ===============================================================
+
+    match /mcqs/{mcqId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        request.resource.data.authorId == request.auth.uid &&
+        isValidMCQ(request.resource.data);
+      allow update: if isAdmin() ||
+        (isAuthenticated() &&
+          resource.data.authorId == request.auth.uid &&
+          request.resource.data.authorId == resource.data.authorId &&
+          isValidMCQ(request.resource.data)) ||
+        (isAuthenticated() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stats', 'options']) &&
+          request.resource.data.options is list &&
+          request.resource.data.options.size() == resource.data.options.size() &&
+          request.resource.data.stats is map);
+      allow delete: if isAdmin() ||
+        (isAuthenticated() && resource.data.authorId == request.auth.uid);
+
+      match /comments/{commentId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() &&
+          request.resource.data.authorId == request.auth.uid &&
+          isValidComment(request.resource.data, mcqId);
+        allow update: if isAdmin() ||
+          (isAuthenticated() &&
+            resource.data.authorId == request.auth.uid &&
+            request.resource.data.authorId == resource.data.authorId &&
+            isValidComment(request.resource.data, mcqId));
+        allow delete: if isAdmin() ||
+          (isAuthenticated() && resource.data.authorId == request.auth.uid);
+      }
+
+      match /votes/{userId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+          isValidVote(request.resource.data, mcqId, userId);
+        allow update: if isOwner(userId) &&
+          isValidVote(request.resource.data, mcqId, userId) &&
+          request.resource.data.userId == resource.data.userId &&
+          request.resource.data.mcqId == resource.data.mcqId;
+        allow delete: if isOwner(userId) || isAdmin();
+      }
     }
   }
 }

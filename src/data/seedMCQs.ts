@@ -1,277 +1,64 @@
 import { MCQPost, Comment } from '../types';
 
 /**
- * WORLD OPEN KNOWLEDGE REPOSITORY
- * Universal, high-yield multiple-choice questions for learners and thinkers worldwide.
+ * CLEAN PRODUCTION REPOSITORY
+ * All sample/demo questions and comments have been permanently removed.
+ * Only genuine user-created questions exist in the platform.
  */
-export const SEED_MCQS: MCQPost[] = [
-  {
-    id: 'world-mcq-01',
-    authorId: 'author-alan-turing',
-    author: {
-      id: 'author-alan-turing',
-      name: 'Dr. Elena Rostova',
-      handle: 'erostova',
-      avatarColor: 'bg-indigo-600',
-      examFocus: 'Artificial Intelligence & Neural Nets',
-      verifiedMentor: true,
-    },
-    stream: 'tech',
-    examTarget: 'World Knowledge',
-    subTopic: 'Machine Learning & Transformer Architecture',
-    difficulty: 'Intermediate',
-    questionText: 'In the Transformer architecture (Vaswani et al.), what computational role does the scaling factor (1 / √d_k) play in Scaled Dot-Product Attention: Attention(Q, K, V) = softmax(QK^T / √d_k) V?',
-    options: [
-      { id: 'opt-1a', label: 'A', text: 'It enforces orthogonal weight initializations across all self-attention projections.', votesCount: 28 },
-      { id: 'opt-1b', label: 'B', text: 'It prevents the dot products from growing excessively large for large dimensions, which would push softmax into regions with vanishing gradients.', votesCount: 284 },
-      { id: 'opt-1c', label: 'C', text: 'It regularizes the query and key vectors to have unit L2 Euclidean norms.', votesCount: 19 },
-      { id: 'opt-1d', label: 'D', text: 'It reduces the asymptotic time complexity of sequence matrix multiplication from O(N^2) to O(N log N).', votesCount: 42 },
-    ],
-    correctOptionId: 'opt-1b',
-    explanation: {
-      overview: 'For large values of the projection dimension d_k, the magnitude of the dot products grows substantially, pushing the softmax function into regions where its gradients are exceedingly small (vanishing gradients). Dividing by √d_k normalizes the variance back to 1.0, preserving effective gradient flow during backpropagation.',
-      keyTakeaway: 'Dividing QK^T by √d_k counters vanishing gradients in softmax when vector dimension d_k is large.',
-      trapAnalysis: 'Option D is a classic distractor: standard Scaled Dot-Product Attention retains quadratic O(N^2) complexity with sequence length N; the scaling factor changes only numerical magnitude, not time complexity.',
-      sourceRef: 'Vaswani et al. "Attention Is All You Need", NeurIPS 2017',
-    },
-    stats: {
-      totalAttempts: 373,
-      correctAttempts: 284,
-      likes: 89,
-      reposts: 24,
-      commentsCount: 6,
-    },
-    createdAt: '2 hours ago',
-    createdAtTimestamp: Date.now() - 7200000,
-  },
-  {
-    id: 'world-mcq-02',
-    authorId: 'author-world-history',
-    author: {
-      id: 'author-world-history',
-      name: 'Prof. Marcus Aurelius Sterling',
-      handle: 'm_sterling',
-      avatarColor: 'bg-amber-600',
-      examFocus: 'World History & Archaeology',
-      verifiedMentor: true,
-    },
-    stream: 'govt',
-    examTarget: 'World Knowledge',
-    subTopic: 'Ancient World Civilizations & Epigraphy',
-    difficulty: 'Foundation',
-    questionText: 'The discovery of the Rosetta Stone in 1799 was monumental for world historiography primarily because it provided parallel inscriptions in which three scripts?',
-    options: [
-      { id: 'opt-2a', label: 'A', text: 'Ancient Greek, Egyptian Demotic, and Egyptian Hieroglyphs', votesCount: 312 },
-      { id: 'opt-2b', label: 'B', text: 'Latin, Phoenician Alphabet, and Cuneiform', votesCount: 34 },
-      { id: 'opt-2c', label: 'C', text: 'Classical Sanskrit, Aramaic, and Egyptian Hieroglyphs', votesCount: 18 },
-      { id: 'opt-2d', label: 'D', text: 'Old Persian, Elamite, and Babylonian Cuneiform', votesCount: 22 },
-    ],
-    correctOptionId: 'opt-2a',
-    explanation: {
-      overview: 'Carved in 196 BC, the Rosetta Stone contains a decree issued by King Ptolemy V written in three scripts: Egyptian Hieroglyphic (the language of religious priests), Demotic (the common script of everyday Egypt), and Ancient Greek (the language of the Ptolemaic government). Because scholars could already read Greek, Jean-François Champollion and Thomas Young were able to decipher Egyptian hieroglyphs.',
-      keyTakeaway: 'Rosetta Stone: Ancient Greek + Demotic + Hieroglyphs unlocked ancient Egyptian literature.',
-      trapAnalysis: 'Option D describes the Behistun Inscription (in modern-day Iran), which was crucial for deciphering cuneiform, not Egyptian hieroglyphs.',
-      sourceRef: 'British Museum Antiquities Catalogue & Epigraphical Archives',
-    },
-    stats: {
-      totalAttempts: 386,
-      correctAttempts: 312,
-      likes: 114,
-      reposts: 31,
-      commentsCount: 9,
-    },
-    createdAt: '4 hours ago',
-    createdAtTimestamp: Date.now() - 14400000,
-  },
-  {
-    id: 'world-mcq-03',
-    authorId: 'author-biochem',
-    author: {
-      id: 'author-biochem',
-      name: 'Dr. Sarah Lin, MD-PhD',
-      handle: 'sarahlin_bio',
-      avatarColor: 'bg-teal-600',
-      examFocus: 'Molecular Biology & Genetics',
-      verifiedMentor: true,
-    },
-    stream: 'medical',
-    examTarget: 'World Knowledge',
-    subTopic: 'Molecular Biology & CRISPR Gene Editing',
-    difficulty: 'Intermediate',
-    questionText: 'In the Type II CRISPR-Cas9 genome editing system, what specific nucleotide sequence must be immediately adjacent to the 3\' end of the target DNA sequence for Cas9 nuclease binding and double-strand cleavage to occur?',
-    options: [
-      { id: 'opt-3a', label: 'A', text: 'TATA box promoter motif', votesCount: 21 },
-      { id: 'opt-3b', label: 'B', text: 'Poly-A tail cleavage signal (AAUAAA)', votesCount: 14 },
-      { id: 'opt-3c', label: 'C', text: 'Protospacer Adjacent Motif (PAM), typically 5\'-NGG-3\' for SpCas9', votesCount: 279 },
-      { id: 'opt-3d', label: 'D', text: 'Kozak consensus initiation sequence', votesCount: 18 },
-    ],
-    correctOptionId: 'opt-3c',
-    explanation: {
-      overview: 'Cas9 requires a short 2–6 base pair sequence known as the Protospacer Adjacent Motif (PAM) directly adjacent to the non-complementary strand of the target DNA. For Streptococcus pyogenes Cas9 (SpCas9), this sequence is 5\'-NGG-3\'. Cas9 interrogates the genome by recognizing the PAM first before unwinding DNA and checking for guide RNA complementarity.',
-      keyTakeaway: 'The PAM sequence (5\'-NGG-3\' in SpCas9) is strictly necessary for Cas9 recognition and cleavage.',
-      trapAnalysis: 'Option A (TATA box) and Option D (Kozak sequence) are standard transcription and translation initiation signals in eukaryotes, unrelated to CRISPR cleavage.',
-      sourceRef: 'Doudna & Charpentier, Science 2012 / Cell Biology Review',
-    },
-    stats: {
-      totalAttempts: 332,
-      correctAttempts: 279,
-      likes: 95,
-      reposts: 28,
-      commentsCount: 5,
-    },
-    createdAt: '6 hours ago',
-    createdAtTimestamp: Date.now() - 21600000,
-  },
-  {
-    id: 'world-mcq-04',
-    authorId: 'author-astrophysics',
-    author: {
-      id: 'author-astrophysics',
-      name: 'Dr. Arthur Vance',
-      handle: 'avance_astro',
-      avatarColor: 'bg-blue-600',
-      examFocus: 'Astrophysics & General Relativity',
-      verifiedMentor: true,
-    },
-    stream: 'engineering',
-    examTarget: 'World Knowledge',
-    subTopic: 'General Relativity & Gravitational Physics',
-    difficulty: 'Rank-Decider',
-    questionText: 'According to Einstein\'s General Theory of Relativity, what happens to clocks situated deep inside a strong gravitational potential well relative to clocks positioned far away in flat spacetime?',
-    options: [
-      { id: 'opt-4a', label: 'A', text: 'Clocks deeper in the gravitational potential tick faster due to space contraction.', votesCount: 45 },
-      { id: 'opt-4b', label: 'B', text: 'Clocks deeper in the gravitational potential tick slower (gravitational time dilation).', votesCount: 265 },
-      { id: 'opt-4c', label: 'C', text: 'Time flows identically everywhere because the speed of light c is an invariant constant.', votesCount: 38 },
-      { id: 'opt-4d', label: 'D', text: 'Clocks oscillate backwards due to localized frame dragging of the metric.', votesCount: 12 },
-    ],
-    correctOptionId: 'opt-4b',
-    explanation: {
-      overview: 'In General Relativity, gravitational time dilation dictates that the deeper an observer is situated within a gravitational potential well (closer to a massive object), the slower time passes relative to an observer at infinite distance. This effect is measurable even around Earth and is accounted for in real-time GPS satellite synchronizations.',
-      keyTakeaway: 'Stronger gravitational fields cause clocks to run slower relative to clocks in weaker fields.',
-      trapAnalysis: 'Option C is an intuitive fallacy: while local speed of light is always c, spacetime curvature bends light trajectories and dilates coordinate time intervals.',
-      sourceRef: 'Einstein (1915); Misner, Thorne & Wheeler "Gravitation"',
-    },
-    stats: {
-      totalAttempts: 360,
-      correctAttempts: 265,
-      likes: 128,
-      reposts: 42,
-      commentsCount: 11,
-    },
-    createdAt: '8 hours ago',
-    createdAtTimestamp: Date.now() - 28800000,
-  },
-  {
-    id: 'world-mcq-05',
-    authorId: 'author-game-theory',
-    author: {
-      id: 'author-game-theory',
-      name: 'Claire Beauchamp, PhD',
-      handle: 'c_beauchamp',
-      avatarColor: 'bg-purple-600',
-      examFocus: 'Economics & Behavioral Game Theory',
-      verifiedMentor: true,
-    },
-    stream: 'business',
-    examTarget: 'World Knowledge',
-    subTopic: 'Strategic Game Theory & Nash Equilibria',
-    difficulty: 'Intermediate',
-    questionText: 'In standard non-cooperative game theory, a Nash Equilibrium is formally defined as a profile of strategies where:',
-    options: [
-      { id: 'opt-5a', label: 'A', text: 'The sum of all payoffs across all players is mathematically maximized (Pareto optimality).', votesCount: 52 },
-      { id: 'opt-5b', label: 'B', text: 'No player can strictly increase their expected payoff by unilaterally deviating from their chosen strategy, assuming other players\' strategies remain fixed.', votesCount: 298 },
-      { id: 'opt-5c', label: 'C', text: 'Every player selects a randomized mixed strategy rather than a deterministic pure strategy.', votesCount: 17 },
-      { id: 'opt-5d', label: 'D', text: 'Both players agree in advance to bind their actions through an enforceable legal contract.', votesCount: 15 },
-    ],
-    correctOptionId: 'opt-5b',
-    explanation: {
-      overview: 'John Nash established that an equilibrium is a configuration of strategies in which no single player has an incentive to unilaterally deviate given the strategies chosen by everyone else. Crucially, a Nash Equilibrium is NOT necessarily Pareto optimal (as illustrated by the Prisoner\'s Dilemma, where both confessing is the unique Nash equilibrium despite mutual silence yielding a superior collective outcome).',
-      keyTakeaway: 'Nash Equilibrium = Stable state where no player benefits from unilateral deviation.',
-      trapAnalysis: 'Option A confuses Nash Equilibrium with Pareto Efficiency. In many games (like Prisoner\'s Dilemma or Tragedy of the Commons), the Nash Equilibrium is sub-optimal.',
-      sourceRef: 'Nash, John (1950) "Equilibrium points in n-person games", PNAS',
-    },
-    stats: {
-      totalAttempts: 382,
-      correctAttempts: 298,
-      likes: 104,
-      reposts: 33,
-      commentsCount: 8,
-    },
-    createdAt: '10 hours ago',
-    createdAtTimestamp: Date.now() - 36000000,
-  },
-  {
-    id: 'world-mcq-06',
-    authorId: 'author-logic',
-    author: {
-      id: 'author-logic',
-      name: 'Kofi Mensah',
-      handle: 'kmensah_logic',
-      avatarColor: 'bg-emerald-600',
-      examFocus: 'Mathematics & Formal Logic',
-      verifiedMentor: true,
-    },
-    stream: 'tech',
-    examTarget: 'World Knowledge',
-    subTopic: 'Probability & The Monty Hall Problem',
-    difficulty: 'Rank-Decider',
-    questionText: 'In the classic Monty Hall problem with 3 doors (1 car, 2 goats), after you pick Door 1, host Monty (who knows what is behind each door) opens Door 3 revealing a goat. If you switch to Door 2, what is your precise probability of winning the car?',
-    options: [
-      { id: 'opt-6a', label: 'A', text: '1/2 (50%), because only two unopened doors remain and they are equally likely.', votesCount: 142 },
-      { id: 'opt-6b', label: 'B', text: '2/3 (~66.7%), because switching captures the initial probability of the car being in either unchosen door.', votesCount: 226 },
-      { id: 'opt-6c', label: 'C', text: '1/3 (~33.3%), because your initial pick possessed an innate advantage.', votesCount: 16 },
-      { id: 'opt-6d', label: 'D', text: '3/4 (75%), due to Bayesian posterior distribution skewing.', votesCount: 11 },
-    ],
-    correctOptionId: 'opt-6b',
-    explanation: {
-      overview: 'When you choose Door 1 initially, your probability of picking the car is 1/3, meaning there is a 2/3 probability the car is behind either Door 2 or Door 3. Because Monty must always reveal a goat and cannot open your chosen door, he condenses all of that 2/3 probability into the single remaining unopened door (Door 2). Therefore, switching doubles your winning probability from 1/3 to 2/3.',
-      keyTakeaway: 'Always switch in the Monty Hall problem: probability jumps from 1/3 to 2/3.',
-      trapAnalysis: 'Option A (50%) is the famous psychological trap that baffled thousands of PhD mathematicians when Marilyn vos Savant published the solution in Parade magazine.',
-      sourceRef: 'vos Savant (1990) / Feller "Introduction to Probability Theory"',
-    },
-    stats: {
-      totalAttempts: 395,
-      correctAttempts: 226,
-      likes: 147,
-      reposts: 58,
-      commentsCount: 19,
-    },
-    createdAt: '12 hours ago',
-    createdAtTimestamp: Date.now() - 43200000,
-  },
-];
+export const SEED_MCQS: MCQPost[] = [];
 
-export const SEED_COMMENTS: Record<string, Comment[]> = {
-  'world-mcq-01': [
-    {
-      id: 'c-01',
-      mcqId: 'world-mcq-01',
-      author: {
-        name: 'Sofia Al-Mansoor',
-        handle: 'sofia_ml',
-        avatarColor: 'bg-emerald-600',
-        examFocus: 'Deep Learning',
-      },
-      text: 'Crucial insight! When d_k = 512 or 1024, without √d_k the dot products can easily exceed hundreds, causing softmax to saturate completely and output 0 gradients everywhere.',
-      likes: 14,
-      createdAt: '1 hour ago',
-      isHelpfulTip: true,
-    },
-  ],
-  'world-mcq-06': [
-    {
-      id: 'c-02',
-      mcqId: 'world-mcq-06',
-      author: {
-        name: 'David Zhao',
-        handle: 'david_math',
-        avatarColor: 'bg-indigo-600',
-        examFocus: 'Probability & Combinatorics',
-      },
-      text: 'A great intuition pump: Imagine 1,000,000 doors! You pick 1 door (1 in a million chance). Monty opens 999,998 doors showing goats, leaving only Door 777,341. Do you switch? Obviously yes!',
-      likes: 38,
-      createdAt: '3 hours ago',
-      isHelpfulTip: true,
-    },
-  ],
-};
+export const SEED_COMMENTS: Record<string, Comment[]> = {};
+
+const DEMO_QUESTION_IDS = new Set([
+  'world-mcq-01',
+  'world-mcq-02',
+  'world-mcq-03',
+  'world-mcq-04',
+  'world-mcq-05',
+  'world-mcq-06',
+  'mcq-1',
+  'mcq-2',
+  'mcq-3',
+  'mcq-4',
+  'mcq-5',
+  'mcq-6',
+  'mcq-7',
+  'mcq-8',
+  'mcq-9',
+  'mcq-10',
+]);
+
+const DEMO_AUTHOR_IDS = new Set([
+  'author-alan-turing',
+  'author-world-history',
+  'author-biochem',
+  'author-astrophysics',
+  'author-game-theory',
+  'author-logic',
+]);
+
+const DEMO_AUTHOR_NAMES = new Set([
+  'Dr. Elena Rostova',
+  'Prof. Marcus Aurelius Sterling',
+  'Dr. Sarah Lin, MD-PhD',
+  'Dr. Arthur Vance',
+  'Claire Beauchamp, PhD',
+  'Kofi Mensah',
+]);
+
+export function isDemoOrSampleMCQ(raw: any, docId?: string): boolean {
+  const id = String(raw?.id || docId || '').trim();
+  if (!id) return false;
+  if (DEMO_QUESTION_IDS.has(id) || id.startsWith('world-mcq-') || id.startsWith('seed-') || id.startsWith('demo-')) {
+    return true;
+  }
+  const authorId = String(raw?.authorId || raw?.author?.id || '').trim();
+  if (DEMO_AUTHOR_IDS.has(authorId)) {
+    return true;
+  }
+  const authorName = String(raw?.author?.name || '').trim();
+  if (DEMO_AUTHOR_NAMES.has(authorName)) {
+    return true;
+  }
+  return false;
+}

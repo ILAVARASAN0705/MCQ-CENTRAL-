@@ -169,7 +169,7 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
           particleCount: 45,
           spread: 55,
           origin: { x: originX, y: originY },
-          colors: ['#10B981', '#34D399', '#F59E0B', '#6366F1', '#EC4899'],
+          colors: ['#0d0d0d', '#424242', '#737373', '#d4d4d4'],
           ticks: 100,
           gravity: 1.2,
           scalar: 0.85
@@ -213,7 +213,7 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
           particleCount: 60,
           spread: 80,
           origin: { y: 0.6 },
-          colors: ['#10B981', '#34D399', '#F59E0B', '#6366F1', '#EC4899', '#38BDF8'],
+          colors: ['#0d0d0d', '#424242', '#737373', '#d4d4d4'],
         });
       } catch {
         // no-op
@@ -242,8 +242,8 @@ export const SaveToCollectionModal: React.FC<SaveToCollectionModalProps> = ({
         {/* Floating Success Indicator Effect */}
         {floatingNotification && (
           <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-none animate-in fade-in slide-in-from-top-2 duration-200">
-            <div className="px-3.5 py-1.5 rounded-full bg-slate-900 text-white text-xs font-semibold shadow-lg flex items-center gap-1.5 border border-emerald-400/40">
-              <Sparkles className="w-3.5 h-3.5 text-[#86EFAC] animate-spin" />
+            <div className="px-3.5 py-1.5 rounded-full bg-slate-900 text-white text-xs font-semibold shadow-lg flex items-center gap-1.5 border border-slate-700">
+              <Sparkles className="w-3.5 h-3.5 text-white animate-spin" />
               <span>{floatingNotification.text}</span>
             </div>
           </div>
