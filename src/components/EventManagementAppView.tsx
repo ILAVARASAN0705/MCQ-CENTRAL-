@@ -41,15 +41,37 @@ import {
   UserCheck,
   MailCheck,
   User,
+  RefreshCw,
+  ExternalLink,
+  Upload,
+  Unlink,
+  Palette,
 } from 'lucide-react';
-import { useMCQ } from '../context/MCQContext';
+import { useApp } from '../context/AppContext';
+import {
+  clearLegacyUnscopedCaches,
+  getScopedStorageKey,
+} from '../utils/accountCacheScope';
 import { useEventWorkspaceSync } from '../hooks/useEventWorkspaceSync';
 import {
   useEventTeamAccess,
   type EventAccessRole,
 } from '../hooks/useEventTeamAccess';
+import { useGoogleCalendar } from '../hooks/useGoogleCalendar';
+import {
+  buildEventManagementCalendarPayload,
+  createGoogleCalendarEvent,
+  deleteGoogleCalendarEvent,
+  findDateConflicts,
+  updateGoogleCalendarEvent,
+} from '../services/googleCalendarService';
+import {
+  GoogleCalendarConfirmModal,
+  GoogleCalendarConnectButton,
+} from './GoogleCalendarConfirmModal';
 import { diffEventChangedKeys } from '../utils/eventSyncMerge';
 import { EventAccessModal, type AccessModalTab } from './EventAccessModal';
+import { HomeSettingsModal } from './HomeSettingsModal';
 import {
   AgendaCalendarTimeline,
   type AgendaTimelineItem,
@@ -264,17 +286,23 @@ export interface EventAssignedTaskItem {
   dueDate: string;
 }
 
+export type EventShippingStatus = 'preparing' | 'ready' | 'shipped';
+
 export interface EventProjectItem {
   id: string;
   name: string;
   lead: string;
   manager?: string;
+  managerUid?: string;
   workers?: string[];
   status: 'Active' | 'Planning' | 'Completed';
+  shippingStatus?: EventShippingStatus;
   progress: number;
   deadline: string;
   summary: string;
 }
+
+export type GaragePermission = 'view' | 'tools';
 
 export interface EventTeamMemberItem {
   id: string;
@@ -284,6 +312,9 @@ export interface EventTeamMemberItem {
   department: string;
   phone: string;
   availability: 'On Site' | 'Available' | 'Busy';
+  memberUid?: string;
+  email?: string;
+  garagePermission?: GaragePermission;
 }
 
 export interface EventVenueItem {
@@ -316,6 +347,8 @@ export interface SubEventItem {
   status: 'Confirmed' | 'Planning' | 'Completed';
   notes: string;
   movedToProjectId?: string;
+  googleCalendarEventId?: string;
+  googleCalendarHtmlLink?: string;
 }
 
 export interface ChatNoteEntry {
@@ -401,8 +434,50 @@ export interface EventGarageToolItem {
   name: string;
   category: string;
   quantity: number;
+  inUseCount?: number;
   status: 'Available' | 'In Use';
   health?: EventGarageToolHealth;
+}
+
+export interface EventToolRequestLineItem {
+  toolId: string;
+  toolName: string;
+  quantity: number;
+  category?: string;
+}
+
+export type EventToolRequestStatus = 'pending' | 'approved' | 'rejected' | 'returned';
+
+export interface EventToolRequestItem {
+  id: string;
+  projectId: string;
+  projectName: string;
+  requestedByUid: string;
+  requestedByName: string;
+  status: EventToolRequestStatus;
+  items: EventToolRequestLineItem[];
+  note?: string;
+  createdAt: string;
+  updatedAt?: string;
+  decidedAt?: string;
+  decidedBy?: string;
+  returnedAt?: string;
+}
+
+export function getGarageToolCounts(tool: EventGarageToolItem): {
+  total: number;
+  inUse: number;
+  available: number;
+} {
+  const total = Math.max(1, Math.floor(Number(tool.quantity) || 1));
+  const rawInUse =
+    typeof tool.inUseCount === 'number'
+      ? Math.floor(tool.inUseCount)
+      : tool.status === 'In Use'
+      ? total
+      : 0;
+  const inUse = Math.max(0, Math.min(total, rawInUse));
+  return { total, inUse, available: total - inUse };
 }
 
 const getGarageHealthMeta = (
@@ -464,6 +539,7 @@ export interface ManagedEventItem {
   subEvents: SubEventItem[];
   chatNotes: ChatNoteEntry[];
   activityLogs?: EventActivityLogEntry[];
+  toolRequests?: EventToolRequestItem[];
   createdAt: string;
 }
 
@@ -1081,10 +1157,10 @@ export function normalizeManagedEvents(
   rawEvents: ManagedEventItem[]
 ): ManagedEventItem[] {
   if (!Array.isArray(rawEvents) || rawEvents.length === 0) {
-    return DEFAULT_MANAGED_EVENTS;
+    return [];
   }
   return rawEvents.map((ev: ManagedEventItem) => {
-    const loadedMembers = (ev.teamMembers || DEFAULT_TEAM_MEMBERS).map(
+    const loadedMembers = (Array.isArray(ev.teamMembers) ? ev.teamMembers : []).map(
       (m, idx) => ({
         ...m,
         category:
@@ -1114,26 +1190,35 @@ export function normalizeManagedEvents(
       activityLogs: Array.isArray(ev.activityLogs)
         ? ev.activityLogs.slice(0, MAX_EVENT_ACTIVITY_LOGS)
         : [],
-      assignedTasks: Array.isArray(ev.assignedTasks)
-        ? ev.assignedTasks
-        : DEFAULT_ASSIGNED_TASKS,
-      projects: Array.isArray(ev.projects)
-        ? ev.projects
-        : DEFAULT_EVENT_PROJECTS,
+      assignedTasks: Array.isArray(ev.assignedTasks) ? ev.assignedTasks : [],
+      projects: Array.isArray(ev.projects) ? ev.projects : [],
       teamMembers: loadedMembers,
       teamCategories: existingCats,
-      garageTools: (Array.isArray(ev.garageTools)
-        ? ev.garageTools
-        : DEFAULT_GARAGE_TOOLS
-      ).map((g) => ({
-        ...g,
-        health: g.health || 'Good',
-      })),
+      garageTools: (Array.isArray(ev.garageTools) ? ev.garageTools : []).map(
+        (g) => {
+          const total = Math.max(1, Math.floor(Number(g.quantity) || 1));
+          const rawInUse =
+            typeof g.inUseCount === 'number'
+              ? Math.floor(g.inUseCount)
+              : g.status === 'In Use'
+              ? total
+              : 0;
+          const inUseCount = Math.max(0, Math.min(total, rawInUse));
+          return {
+            ...g,
+            quantity: total,
+            inUseCount,
+            status: inUseCount >= total ? ('In Use' as const) : ('Available' as const),
+            health: g.health || 'Good',
+          };
+        }
+      ),
+      toolRequests: Array.isArray(ev.toolRequests) ? ev.toolRequests : [],
       subEvents: (Array.isArray(ev.subEvents) ? ev.subEvents : []).map((s) => ({
         ...s,
         clientName: typeof s.clientName === 'string' ? s.clientName : '',
         startTime: s.startTime || '10:00',
-        placeAddress: s.placeAddress || s.venueName || 'Royal Hall',
+        placeAddress: s.placeAddress || s.venueName || '',
         totalAmount: Math.max(0, Number(s.totalAmount) || 0),
         advancePaid: Math.max(0, Number(s.advancePaid) || 0),
       })),
@@ -1141,42 +1226,114 @@ export function normalizeManagedEvents(
   });
 }
 
-export function loadManagedEvents(): ManagedEventItem[] {
+export function loadManagedEvents(uid?: string | null): ManagedEventItem[] {
+  clearLegacyUnscopedCaches();
   try {
-    const raw = localStorage.getItem(EVENT_MANAGEMENT_STORAGE_KEY);
+    const raw = localStorage.getItem(
+      getScopedStorageKey(EVENT_MANAGEMENT_STORAGE_KEY, uid)
+    );
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return normalizeManagedEvents(parsed);
       }
     }
   } catch {
     // ignore storage errors
   }
-  return DEFAULT_MANAGED_EVENTS;
+  return [];
 }
 
-export function saveManagedEvents(events: ManagedEventItem[]): void {
+export function saveManagedEvents(
+  events: ManagedEventItem[],
+  uid?: string | null
+): void {
   try {
-    localStorage.setItem(EVENT_MANAGEMENT_STORAGE_KEY, JSON.stringify(events));
+    localStorage.setItem(
+      getScopedStorageKey(EVENT_MANAGEMENT_STORAGE_KEY, uid),
+      JSON.stringify(events)
+    );
   } catch {
     // ignore storage errors
   }
 }
 
 export const EventManagementAppView: React.FC = () => {
-  const { setIsAuthModalOpen, userProfile } = useMCQ();
+  const { setIsAuthModalOpen, openSettingsWithTab, userProfile, firebaseUser } = useApp();
 
-  const initialEvents = useMemo(() => loadManagedEvents(), []);
-  const { events, commitEvents, flushEventToCloud, isCloudAccount, userEmail } =
-    useEventWorkspaceSync({
-      initialEvents,
-      normalizeEvents: normalizeManagedEvents,
-      saveLocal: saveManagedEvents,
-    });
-  const [selectedEventId] = useState<string>(() => {
+  const initialEvents = useMemo(
+    () => loadManagedEvents(firebaseUser?.uid || null),
+    []
+  );
+  const {
+    events,
+    commitEvents,
+    flushEventToCloud,
+    loadSampleEvents,
+    isInitialCloudLoading,
+    isSeedingSample,
+    isCloudAccount,
+    userEmail,
+  } = useEventWorkspaceSync({
+    initialEvents,
+    defaultEvents: DEFAULT_MANAGED_EVENTS,
+    normalizeEvents: normalizeManagedEvents,
+    loadLocal: loadManagedEvents,
+    saveLocal: saveManagedEvents,
+  });
+  const [selectedEventId, setSelectedEventId] = useState<string>(() => {
     return initialEvents[0]?.id || '';
   });
+  const [newEventTitleInput, setNewEventTitleInput] = useState('');
+  const [newEventCategoryInput, setNewEventCategoryInput] = useState<EventCategory>('Wedding');
+
+  const handleCreateBlankEvent = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const title = newEventTitleInput.trim() || 'My Event';
+    const today = new Date().toISOString().slice(0, 10);
+    const newId = `evt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const blankEvent: ManagedEventItem = {
+      id: newId,
+      title: title.slice(0, 200),
+      subtitle: '',
+      category: newEventCategoryInput,
+      status: 'Upcoming',
+      date: today,
+      startTime: '09:00',
+      endTime: '18:00',
+      venueName: '',
+      addressOrLink: '',
+      organizer: userProfile?.name?.trim() || userEmail?.split('@')[0] || 'Organizer',
+      totalCapacity: 0,
+      totalBudgetLimit: 0,
+      sessions: [],
+      guests: [],
+      budgetItems: [],
+      tasks: [],
+      assignedTasks: [],
+      projects: [],
+      teamMembers: [],
+      teamCategories: DEFAULT_TEAM_CATEGORIES,
+      garageTools: [],
+      venues: [],
+      subEvents: [],
+      chatNotes: [],
+      activityLogs: [],
+      createdAt: today,
+    };
+    const nextList = [blankEvent, ...events];
+    setSelectedEventId(newId);
+    setNewEventTitleInput('');
+    setActiveChannel('dashboard');
+    setMobileShowDetail(true);
+    commitEvents(nextList, {
+      eventId: newId,
+      changedKeys: Object.keys(blankEvent),
+    });
+    if (isCloudAccount) {
+      void flushEventToCloud(blankEvent);
+    }
+  };
   const [isAccessModalOpen, setIsAccessModalOpen] = useState(false);
   const [accessModalTab, setAccessModalTab] =
     useState<AccessModalTab>('invite');
@@ -1197,16 +1354,29 @@ export const EventManagementAppView: React.FC = () => {
   const [updatesFilter, setUpdatesFilter] = useState<
     'all' | 'projects' | 'checklist' | 'tasks' | 'teams' | 'ops'
   >('all');
+  const updatesSeenStorageKey = getScopedStorageKey(
+    'wesphere_event_updates_seen_v1',
+    firebaseUser?.uid || null
+  );
   const [lastSeenUpdatesAt, setLastSeenUpdatesAt] = useState<string>(() => {
     try {
       return (
-        localStorage.getItem('wesphere_event_updates_seen_v1') ||
+        localStorage.getItem(updatesSeenStorageKey) ||
         new Date().toISOString()
       );
     } catch {
       return new Date().toISOString();
     }
   });
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(updatesSeenStorageKey);
+      setLastSeenUpdatesAt(saved || new Date().toISOString());
+    } catch {
+      setLastSeenUpdatesAt(new Date().toISOString());
+    }
+  }, [updatesSeenStorageKey]);
 
   const toggleSidebar = () => {
     setIsSidebarOpen((prev) => {
@@ -1303,6 +1473,8 @@ export const EventManagementAppView: React.FC = () => {
     useState<string>('All');
   const [showNewCategoryInput, setShowNewCategoryInput] = useState(false);
   const [newTeamCategoryName, setNewTeamCategoryName] = useState('');
+  const [quickWorkerName, setQuickWorkerName] = useState('');
+  const autoSyncedJoinedMembersRef = useRef<Set<string>>(new Set());
 
   // Garage (Tools & Equipment) channel state (includes delete-protection Lock / Unlock state)
   const [isGarageLocked, setIsGarageLocked] = useState<boolean>(true);
@@ -1317,6 +1489,14 @@ export const EventManagementAppView: React.FC = () => {
   const [garageHealthFilter, setGarageHealthFilter] = useState<
     'all' | 'issues' | EventGarageToolHealth
   >('all');
+  const [reqProjectId, setReqProjectId] = useState<string>('');
+  const [reqCart, setReqCart] = useState<Record<string, number>>({});
+  const [reqNote, setReqNote] = useState<string>('');
+  const [reqFeedback, setReqFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [showReqHistory, setShowReqHistory] = useState<boolean>(false);
 
   // Calendar / Sync state
   const [showAddSessionModal, setShowAddSessionModal] = useState(false);
@@ -1353,6 +1533,9 @@ export const EventManagementAppView: React.FC = () => {
   const [editingSubEventId, setEditingSubEventId] = useState<string | null>(
     null
   );
+
+  // Google Calendar integration (in-memory OAuth token + double-booking detection + confirmed sync)
+  const gcal = useGoogleCalendar();
 
   // Budget state
   const [showAddBudgetModal, setShowAddBudgetModal] = useState(false);
@@ -1421,7 +1604,6 @@ export const EventManagementAppView: React.FC = () => {
   const canManageOps =
     teamAccess.effectiveRole === 'admin' ||
     teamAccess.effectiveRole === 'manager';
-  const isEmployeeRole = teamAccess.effectiveRole === 'employee';
   const effectiveTeamsLocked = !canManageAdmin || isTeamsLocked;
   const effectiveGarageLocked = !canManageAdmin || isGarageLocked;
 
@@ -1447,9 +1629,6 @@ export const EventManagementAppView: React.FC = () => {
   }, [teamAccess.urlJoinCode]);
 
   const allowedChannelsForRole = useMemo<EventChannelId[]>(() => {
-    if (teamAccess.effectiveRole === 'employee') {
-      return ['dashboard', 'checklist', 'projects', 'garage'];
-    }
     if (teamAccess.effectiveRole === 'manager') {
       return [
         'dashboard',
@@ -1459,7 +1638,6 @@ export const EventManagementAppView: React.FC = () => {
         'teams',
         'garage',
         'calendar',
-        'upcoming-events',
       ];
     }
     return [
@@ -1496,10 +1674,9 @@ export const EventManagementAppView: React.FC = () => {
           : userEmail?.split('@')[0] || 'Admin';
       return { actorRole: 'admin', actorName: name };
     }
-    const fallback = role === 'manager' ? 'Manager' : 'Employee';
     return {
-      actorRole: role,
-      actorName: teamAccess.activeMemberLabel?.trim() || fallback,
+      actorRole: 'manager',
+      actorName: teamAccess.activeMemberLabel?.trim() || 'Manager',
     };
   };
 
@@ -1567,6 +1744,130 @@ export const EventManagementAppView: React.FC = () => {
     });
   };
 
+  // Automatically add newly joined invite accounts into the event's Teams list
+  // so the Admin can decide/edit their role or category later.
+  useEffect(() => {
+    if (
+      !canManageAdmin ||
+      teamAccess.isJoinedSharedSession ||
+      !ownedActiveEvent ||
+      teamAccess.workspaceMembers.length === 0
+    ) {
+      return;
+    }
+    const existingMembers = ownedActiveEvent.teamMembers || DEFAULT_TEAM_MEMBERS;
+    const missing = teamAccess.workspaceMembers.filter((mem) => {
+      const syncKey = `${ownedActiveEvent.id}:${mem.uid}`;
+      if (autoSyncedJoinedMembersRef.current.has(syncKey)) return false;
+      const memEmail = (mem.email || '').trim().toLowerCase();
+      const alreadyExists = existingMembers.some(
+        (m) =>
+          m.memberUid === mem.uid ||
+          m.id === `tm-joined-${mem.uid}` ||
+          (memEmail && m.email && m.email.trim().toLowerCase() === memEmail)
+      );
+      if (alreadyExists) {
+        autoSyncedJoinedMembersRef.current.add(syncKey);
+        return false;
+      }
+      return true;
+    });
+    if (missing.length === 0) return;
+
+    missing.forEach((mem) => {
+      autoSyncedJoinedMembersRef.current.add(`${ownedActiveEvent.id}:${mem.uid}`);
+    });
+
+    const newEntries: EventTeamMemberItem[] = missing.map((mem) => ({
+      id: `tm-joined-${mem.uid}`,
+      name: (mem.name || mem.email?.split('@')[0] || 'Team Member').trim(),
+      role: 'Joined Member',
+      category: 'Managers',
+      department: 'Operations',
+      phone: '',
+      availability: 'Available',
+      memberUid: mem.uid,
+      email: mem.email || '',
+    }));
+
+    const { actorRole, actorName } = getActorIdentity();
+    const newLogs: EventActivityLogEntry[] = newEntries.map((entry) => ({
+      id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toISOString(),
+      actorRole,
+      actorName: actorName.slice(0, 80),
+      channel: 'teams',
+      action: 'created',
+      title: `Joined via invite: ${entry.name}`,
+      detail: entry.email
+        ? `${entry.email} · Added to Managers (edit role in Teams)`
+        : 'Added to Managers (edit role in Teams)',
+    }));
+
+    const currentCats = ownedActiveEvent.teamCategories || DEFAULT_TEAM_CATEGORIES;
+    const nextCats = currentCats.includes('Managers')
+      ? currentCats
+      : ['Managers', ...currentCats];
+    const updatedTarget: ManagedEventItem = {
+      ...ownedActiveEvent,
+      teamCategories: nextCats,
+      teamMembers: [...newEntries, ...existingMembers],
+      activityLogs: [
+        ...newLogs,
+        ...(ownedActiveEvent.activityLogs || []),
+      ].slice(0, MAX_EVENT_ACTIVITY_LOGS),
+    };
+    const changedKeys = diffEventChangedKeys(ownedActiveEvent, updatedTarget);
+    const next = events.map((ev) =>
+      ev.id === ownedActiveEvent.id ? updatedTarget : ev
+    );
+    commitEvents(next, {
+      eventId: ownedActiveEvent.id,
+      changedKeys,
+      addedLogs: newLogs,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    canManageAdmin,
+    teamAccess.isJoinedSharedSession,
+    teamAccess.workspaceMembers,
+    ownedActiveEvent?.id,
+    ownedActiveEvent?.teamMembers,
+  ]);
+
+  const handleAddWorkerByName = (rawName: string) => {
+    const trimmed = rawName.trim();
+    if (!trimmed || !activeEvent) return;
+    const item: EventTeamMemberItem = {
+      id: `tm-w-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      name: trimmed.slice(0, 120),
+      role: 'Worker',
+      category: 'Workers',
+      department: 'Field',
+      phone: '',
+      availability: 'Available',
+    };
+    updateActiveEvent(
+      (ev) => {
+        const currentCats = ev.teamCategories || DEFAULT_TEAM_CATEGORIES;
+        const nextCats = currentCats.includes('Workers')
+          ? currentCats
+          : [...currentCats, 'Workers'];
+        return {
+          ...ev,
+          teamCategories: nextCats,
+          teamMembers: [item, ...(ev.teamMembers || DEFAULT_TEAM_MEMBERS)],
+        };
+      },
+      {
+        channel: 'teams',
+        action: 'created',
+        title: `Added worker: ${item.name}`,
+        detail: 'Workers (name only · no account needed)',
+      }
+    );
+  };
+
   const activityLogs = useMemo(
     () =>
       Array.isArray(activeEvent?.activityLogs) ? activeEvent.activityLogs : [],
@@ -1585,22 +1886,61 @@ export const EventManagementAppView: React.FC = () => {
     const nowIso = new Date().toISOString();
     setLastSeenUpdatesAt(nowIso);
     try {
-      localStorage.setItem('wesphere_event_updates_seen_v1', nowIso);
+      localStorage.setItem(updatesSeenStorageKey, nowIso);
     } catch {
       // ignore storage errors
     }
-  }, [bottomTab, activityLogs.length]);
+  }, [bottomTab, activityLogs.length, updatesSeenStorageKey]);
 
   const myTeamMemberProfile = useMemo(() => {
-    const label = teamAccess.activeMemberLabel.trim().toLowerCase();
-    if (!label || teamAccess.effectiveRole === 'admin') return undefined;
+    if (teamAccess.effectiveRole === 'admin') return undefined;
     const members = activeEvent?.teamMembers || DEFAULT_TEAM_MEMBERS;
-    const firstToken = label.split(/\s+/)[0];
-    return members.find((m) => {
-      const n = m.name.toLowerCase();
-      return n === label || n.includes(label) || (firstToken && n.includes(firstToken));
-    });
-  }, [activeEvent?.teamMembers, teamAccess.activeMemberLabel, teamAccess.effectiveRole]);
+    const currentUid = firebaseUser?.uid || '';
+    if (currentUid) {
+      const byUid = members.find((m) => m.memberUid && m.memberUid === currentUid);
+      if (byUid) return byUid;
+    }
+    const currentEmail = (firebaseUser?.email || '').trim().toLowerCase();
+    if (currentEmail) {
+      const byEmail = members.find(
+        (m) => m.email && m.email.trim().toLowerCase() === currentEmail
+      );
+      if (byEmail) return byEmail;
+    }
+    const label = teamAccess.activeMemberLabel.trim().toLowerCase();
+    if (!label) return undefined;
+    return members.find((m) => m.name.trim().toLowerCase() === label);
+  }, [
+    activeEvent?.teamMembers,
+    firebaseUser?.uid,
+    firebaseUser?.email,
+    teamAccess.activeMemberLabel,
+    teamAccess.effectiveRole,
+  ]);
+
+  const myGaragePermission: GaragePermission = canManageAdmin
+    ? 'tools'
+    : myTeamMemberProfile?.garagePermission === 'tools'
+    ? 'tools'
+    : 'view';
+
+  const isProjectAssignedToCurrentManager = (proj: EventProjectItem): boolean => {
+    if (canManageAdmin) return true;
+    const currentUid = firebaseUser?.uid || '';
+    if (proj.managerUid && currentUid) {
+      return proj.managerUid === currentUid;
+    }
+    if (myTeamMemberProfile?.memberUid && proj.managerUid) {
+      return proj.managerUid === myTeamMemberProfile.memberUid;
+    }
+    const mgrName = (proj.manager || proj.lead || '').trim().toLowerCase();
+    if (!mgrName) return false;
+    if (myTeamMemberProfile) {
+      return mgrName === myTeamMemberProfile.name.trim().toLowerCase();
+    }
+    const label = teamAccess.activeMemberLabel.trim().toLowerCase();
+    return Boolean(label) && mgrName === label;
+  };
 
   const handleToggleMyShiftStatus = () => {
     if (!myTeamMemberProfile) return;
@@ -1648,16 +1988,16 @@ export const EventManagementAppView: React.FC = () => {
       : [];
     const assignedList = Array.isArray(activeEvent?.assignedTasks)
       ? activeEvent.assignedTasks
-      : DEFAULT_ASSIGNED_TASKS;
+      : [];
     const projectList = Array.isArray(activeEvent?.projects)
       ? activeEvent.projects
-      : DEFAULT_EVENT_PROJECTS;
+      : [];
     const teamList = Array.isArray(activeEvent?.teamMembers)
       ? activeEvent.teamMembers
-      : DEFAULT_TEAM_MEMBERS;
+      : [];
     const garageList = Array.isArray(activeEvent?.garageTools)
       ? activeEvent.garageTools
-      : DEFAULT_GARAGE_TOOLS;
+      : [];
 
     if (!activeEvent) {
       return {
@@ -1680,10 +2020,10 @@ export const EventManagementAppView: React.FC = () => {
         upcomingAdvanceTotal: 0,
         upcomingBalanceTotal: 0,
         spentBudget: 0,
-        totalBudget: 60000,
+        totalBudget: 0,
         budgetPercent: 0,
-        primaryVenue: 'Royal Hall',
-        primaryVenueDate: 'Upcoming',
+        primaryVenue: 'No event yet',
+        primaryVenueDate: '—',
         latestSyncTitle: 'No sessions scheduled',
         upcomingSummary: '0 upcoming events scheduled',
       };
@@ -1803,21 +2143,25 @@ export const EventManagementAppView: React.FC = () => {
   // Precomputed metrics for the dedicated Garage Dashboard (Availability & Tool Health strictly separate)
   const garageDashboard = useMemo(() => {
     const tools = (
-      Array.isArray(activeEvent?.garageTools)
-        ? activeEvent.garageTools
-        : DEFAULT_GARAGE_TOOLS
-    ).map((g) => ({
-      ...g,
-      health: (g.health || 'Good') as EventGarageToolHealth,
-    }));
+      Array.isArray(activeEvent?.garageTools) ? activeEvent.garageTools : []
+    ).map((g) => {
+      const counts = getGarageToolCounts(g);
+      return {
+        ...g,
+        quantity: counts.total,
+        inUseCount: counts.inUse,
+        availableCount: counts.available,
+        status: counts.available > 0 ? ('Available' as const) : ('In Use' as const),
+        health: (g.health || 'Good') as EventGarageToolHealth,
+      };
+    });
 
     const totalTools = tools.length;
-    const totalUnits = tools.reduce(
-      (sum, g) => sum + Math.max(1, Number(g.quantity) || 1),
-      0
-    );
-    const availableCount = tools.filter((g) => g.status === 'Available').length;
-    const inUseCount = totalTools - availableCount;
+    const totalUnits = tools.reduce((sum, g) => sum + g.quantity, 0);
+    const availableUnits = tools.reduce((sum, g) => sum + g.availableCount, 0);
+    const inUseUnits = tools.reduce((sum, g) => sum + g.inUseCount, 0);
+    const availableCount = tools.filter((g) => g.availableCount > 0).length;
+    const inUseCount = tools.filter((g) => g.inUseCount > 0).length;
     const goodCount = tools.filter((g) => g.health === 'Good').length;
     const needServiceCount = tools.filter(
       (g) => g.health === 'Need Service'
@@ -1826,7 +2170,7 @@ export const EventManagementAppView: React.FC = () => {
     const brokenCount = tools.filter((g) => g.health === 'Broken').length;
     const issuesCount = needServiceCount + dirtyCount + brokenCount;
     const availabilityPercent =
-      totalTools > 0 ? Math.round((availableCount / totalTools) * 100) : 0;
+      totalUnits > 0 ? Math.round((availableUnits / totalUnits) * 100) : 0;
     const healthPercent =
       totalTools > 0 ? Math.round((goodCount / totalTools) * 100) : 0;
 
@@ -1868,6 +2212,8 @@ export const EventManagementAppView: React.FC = () => {
       tools,
       totalTools,
       totalUnits,
+      availableUnits,
+      inUseUnits,
       availableCount,
       inUseCount,
       goodCount,
@@ -1917,7 +2263,7 @@ export const EventManagementAppView: React.FC = () => {
 
     const upcomingEventsPreview = (activeEvent?.subEvents || []).slice(0, 3);
     const activeProjectsPreview = (
-      activeEvent?.projects || DEFAULT_EVENT_PROJECTS
+      Array.isArray(activeEvent?.projects) ? activeEvent.projects : []
     ).slice(0, 4);
 
     return {
@@ -1977,12 +2323,12 @@ export const EventManagementAppView: React.FC = () => {
       },
       {
         id: 'projects' as EventChannelId,
-        title: 'Projects',
+        title: 'Events',
         verified: false,
         time: '8:30 am',
         hasBlueTicks: true,
         hasPhotoIcon: false,
-        subtitle: `${stats.activeProjectsCount} active event workstreams on track`,
+        subtitle: `${stats.activeProjectsCount} active events on track`,
         circleBg: 'bg-[#6366f1]',
         icon: <FolderKanban className="w-6 h-6 text-white" />,
       },
@@ -2370,11 +2716,14 @@ export const EventManagementAppView: React.FC = () => {
     };
   };
 
-  // Handlers for Projects Channel
+  // Handlers for Events Channel (internal key: projects)
   const handleAddProject = (e: React.FormEvent) => {
     e.preventDefault();
     if (!projectName.trim()) return;
     const assignedManager = projectLead.trim() || 'Aarav Mehta';
+    const matchedMember = (activeEvent?.teamMembers || []).find(
+      (m) => m.name.trim().toLowerCase() === assignedManager.toLowerCase()
+    );
     const assignedWorkers =
       projectWorkers.length > 0 ? projectWorkers : ['Rohan Verma'];
     const item: EventProjectItem = {
@@ -2382,11 +2731,13 @@ export const EventManagementAppView: React.FC = () => {
       name: projectName.trim(),
       lead: assignedManager,
       manager: assignedManager,
+      ...(matchedMember?.memberUid ? { managerUid: matchedMember.memberUid } : {}),
       workers: assignedWorkers,
       status: 'Active',
+      shippingStatus: 'preparing',
       progress: 25,
       deadline: projectDeadline.trim() || 'Dec 20',
-      summary: projectSummary.trim() || 'Event workstream track',
+      summary: projectSummary.trim() || 'Confirmed event',
     };
     const teamAnnouncement = buildTeamsProjectAnnouncement(item);
     updateActiveEvent(
@@ -2398,7 +2749,7 @@ export const EventManagementAppView: React.FC = () => {
       {
         channel: 'projects',
         action: 'assigned',
-        title: `Assigned new project: "${item.name}"`,
+        title: `Assigned new event: "${item.name}"`,
         detail: `Manager: ${assignedManager} · Workers: ${assignedWorkers.join(', ')} · Due ${item.deadline}`,
       }
     );
@@ -2439,13 +2790,20 @@ export const EventManagementAppView: React.FC = () => {
         let updatedProjObj: EventProjectItem | null = null;
         const nextProjects = (ev.projects || DEFAULT_EVENT_PROJECTS).map((p) => {
           if (p.id !== projId) return p;
+          const nextManagerName = editProjManager.trim() || p.lead;
+          const matchedMember = (ev.teamMembers || []).find(
+            (m) => m.name.trim().toLowerCase() === nextManagerName.toLowerCase()
+          );
           const nextP: EventProjectItem = {
             ...p,
             name: editProjName.trim() || p.name,
             deadline: editProjDeadline.trim() || p.deadline,
             summary: editProjSummary.trim() || p.summary,
-            lead: editProjManager.trim() || p.lead,
-            manager: editProjManager.trim() || p.lead,
+            lead: nextManagerName,
+            manager: nextManagerName,
+            ...(matchedMember?.memberUid
+              ? { managerUid: matchedMember.memberUid }
+              : { managerUid: undefined }),
             workers: editProjWorkers,
           };
           updatedProjObj = nextP;
@@ -2586,10 +2944,10 @@ export const EventManagementAppView: React.FC = () => {
       name: memberName.trim(),
       role:
         memberRole.trim() ||
-        (chosenCat === 'Managers' ? 'Event Manager' : 'Field Worker'),
+        (chosenCat === 'Managers' ? 'Event Manager' : 'Worker'),
       category: chosenCat,
       department: memberDept.trim() || 'Operations',
-      phone: memberPhone.trim() || '+91 98201 00000',
+      phone: memberPhone.trim(),
       availability: 'On Site',
     };
     updateActiveEvent(
@@ -2762,9 +3120,10 @@ export const EventManagementAppView: React.FC = () => {
     return `${String(h12).padStart(2, '0')}:${mStr} ${period}`;
   };
 
-  // Handlers for Upcoming Events (with Event Giver Name, Advance Paid & Balance Tracking)
+  // Handlers for Upcoming Events (Owner-only: Event Giver Name, Advance Paid & Balance Tracking)
   const handleAddSubEvent = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManageAdmin) return;
     if (!subTitle.trim()) return;
     const formattedStart = formatTime12h(subStartTime);
     const totalAmt = Math.max(0, Number(subTotalAmount) || 0);
@@ -2818,6 +3177,7 @@ export const EventManagementAppView: React.FC = () => {
     subId: string,
     patch: Partial<SubEventItem>
   ) => {
+    if (!canManageAdmin) return;
     updateActiveEvent(
       (ev) => ({
         ...ev,
@@ -2887,6 +3247,7 @@ export const EventManagementAppView: React.FC = () => {
   };
 
   const handleMoveSubEventToProject = (sub: SubEventItem) => {
+    if (!canManageAdmin) return;
     if (sub.status !== 'Confirmed') return;
     const existingProjectId = sub.movedToProjectId;
     if (existingProjectId) {
@@ -2894,10 +3255,10 @@ export const EventManagementAppView: React.FC = () => {
       return;
     }
 
-    const defaultMgr =
-      (activeEvent?.teamMembers || DEFAULT_TEAM_MEMBERS).find(
-        (m) => m.category === 'Managers'
-      )?.name || 'Aarav Mehta';
+    const defaultMgrMember = (activeEvent?.teamMembers || DEFAULT_TEAM_MEMBERS).find(
+      (m) => m.category === 'Managers'
+    );
+    const defaultMgr = defaultMgrMember?.name || 'Aarav Mehta';
     const defaultWrk = (activeEvent?.teamMembers || DEFAULT_TEAM_MEMBERS)
       .filter((m) => m.category === 'Workers')
       .slice(0, 2)
@@ -2910,8 +3271,12 @@ export const EventManagementAppView: React.FC = () => {
       name: sub.title,
       lead: defaultMgr,
       manager: defaultMgr,
+      ...(defaultMgrMember?.memberUid
+        ? { managerUid: defaultMgrMember.memberUid }
+        : {}),
       workers: defaultWrk.length > 0 ? defaultWrk : ['Rohan Verma'],
       status: 'Active',
+      shippingStatus: 'preparing',
       progress: 30,
       deadline: `${formattedDate} · ${sub.time}`,
       summary: `${sub.clientName ? `Event Giver: ${sub.clientName} · ` : ''}Place: ${sub.venueName}${
@@ -2935,18 +3300,19 @@ export const EventManagementAppView: React.FC = () => {
       {
         channel: 'projects',
         action: 'assigned',
-        title: `Moved "${sub.title}" to active Projects`,
+        title: `Confirmed & sent "${sub.title}" to Events tab`,
         detail: `${sub.clientName ? `Event Giver: ${sub.clientName} · ` : ''}Manager: ${defaultMgr} · Workers: ${(newProject.workers || []).join(', ')}`,
       }
     );
 
-    // Switch to Projects and open the Edit Event & Assign Manager/Workers panel immediately
+    // Switch to Events tab and open the Edit Event & Assign Manager/Workers panel immediately
     handleSelectChannel('projects');
     handleStartEditProject(newProject);
     setProjectTeamNotifiedId(newProjId);
   };
 
   const handleDeleteSubEvent = (id: string) => {
+    if (!canManageAdmin) return;
     updateActiveEvent(
       (ev) => ({
         ...ev,
@@ -2963,6 +3329,131 @@ export const EventManagementAppView: React.FC = () => {
         };
       }
     );
+  };
+
+  // Google Calendar Confirmed Sync Handlers for Upcoming Events (Owner-only)
+  const handleRequestSyncSubEventToGoogle = (sub: SubEventItem) => {
+    if (!canManageAdmin) return;
+    const isUpdate = Boolean(sub.googleCalendarEventId);
+    const payload = buildEventManagementCalendarPayload(sub);
+    gcal.requestConfirm({
+      mode: isUpdate ? 'update' : 'create',
+      title: isUpdate
+        ? 'Update Booking in Google Calendar'
+        : 'Sync Booking to Google Calendar',
+      description: isUpdate
+        ? 'Confirm updating this booking on your primary Google Calendar. Payment totals remain private in WeSphere.'
+        : 'Confirm creating this booking on your primary Google Calendar with automatic 1-day & 2-hour reminders. Payment totals remain private in WeSphere.',
+      items: [
+        {
+          title: payload.summary,
+          date: sub.date,
+          time: sub.time || sub.startTime,
+          location: payload.location,
+          reminderNote: 'Reminders: 1 day & 2 hours before event',
+        },
+      ],
+      confirmLabel: isUpdate ? 'Update in Google' : 'Add to Google Calendar',
+      onConfirm: async () => {
+        const synced =
+          isUpdate && sub.googleCalendarEventId
+            ? await updateGoogleCalendarEvent(sub.googleCalendarEventId, payload)
+            : await createGoogleCalendarEvent(payload);
+
+        handleUpdateSubEventDetails(sub.id, {
+          googleCalendarEventId: synced.id,
+          googleCalendarHtmlLink: synced.htmlLink,
+        });
+        gcal.setStatusMessage(
+          isUpdate
+            ? `Updated "${sub.title}" in Google Calendar.`
+            : `Synced "${sub.title}" to Google Calendar.`
+        );
+      },
+    });
+  };
+
+  const handleRequestRemoveSubEventFromGoogle = (sub: SubEventItem) => {
+    if (!canManageAdmin || !sub.googleCalendarEventId) return;
+    const gEventId = sub.googleCalendarEventId;
+    gcal.requestConfirm({
+      mode: 'delete',
+      title: 'Remove Booking from Google Calendar',
+      description:
+        'This deletes the calendar entry from your Google Calendar while keeping the booking safely inside WeSphere Event Management.',
+      items: [
+        {
+          title: sub.title,
+          date: sub.date,
+          time: sub.time || sub.startTime,
+          location: sub.venueName,
+        },
+      ],
+      confirmLabel: 'Remove from Google',
+      onConfirm: async () => {
+        await deleteGoogleCalendarEvent(gEventId);
+        handleUpdateSubEventDetails(sub.id, {
+          googleCalendarEventId: undefined,
+          googleCalendarHtmlLink: undefined,
+        });
+        gcal.setStatusMessage(`Removed "${sub.title}" from Google Calendar.`);
+      },
+    });
+  };
+
+  const handleRequestBulkSyncConfirmedToGoogle = () => {
+    if (!canManageAdmin) return;
+    const targets = (activeEvent?.subEvents || []).filter(
+      (s) => s.status === 'Confirmed' && !s.googleCalendarEventId
+    );
+    if (targets.length === 0) return;
+
+    gcal.requestConfirm({
+      mode: 'bulk-create',
+      title: `Sync ${targets.length} Confirmed ${targets.length === 1 ? 'Booking' : 'Bookings'} to Google Calendar`,
+      description:
+        'Confirm pushing all unsynced Confirmed bookings to your primary Google Calendar with reminders. Private payment figures are never sent.',
+      items: targets.map((sub) => ({
+        title: sub.eventType ? `${sub.title} · ${sub.eventType}` : sub.title,
+        date: sub.date,
+        time: sub.time || sub.startTime,
+        location: sub.venueName,
+        reminderNote: 'Reminders: 1 day & 2 hours before',
+      })),
+      confirmLabel: `Sync ${targets.length} to Google`,
+      onConfirm: async () => {
+        const syncedMap = new Map<string, { id: string; htmlLink?: string }>();
+        for (const sub of targets) {
+          const payload = buildEventManagementCalendarPayload(sub);
+          const created = await createGoogleCalendarEvent(payload);
+          syncedMap.set(sub.id, { id: created.id, htmlLink: created.htmlLink });
+        }
+
+        updateActiveEvent(
+          (ev) => ({
+            ...ev,
+            subEvents: ev.subEvents.map((s) => {
+              const match = syncedMap.get(s.id);
+              if (!match) return s;
+              return {
+                ...s,
+                googleCalendarEventId: match.id,
+                googleCalendarHtmlLink: match.htmlLink,
+              };
+            }),
+          }),
+          {
+            channel: 'upcoming-events',
+            action: 'updated',
+            title: `Synced ${syncedMap.size} confirmed bookings to Google Calendar`,
+            detail: targets.map((t) => t.title).join(', '),
+          }
+        );
+        gcal.setStatusMessage(
+          `Synced ${syncedMap.size} confirmed ${syncedMap.size === 1 ? 'booking' : 'bookings'} to Google Calendar.`
+        );
+      },
+    });
   };
 
   // Handlers for Budget
@@ -3109,15 +3600,19 @@ export const EventManagementAppView: React.FC = () => {
     );
   };
 
-  // Handlers for Garage (Tools & Equipment) — Availability and Tool Health are kept strictly separate
+  // Handlers for Garage (Tools & Equipment) — Master inventory is Admin-only;
+  // Managers submit tool requests via the toolRequests subcollection.
   const handleAddGarageTool = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManageAdmin) return;
     if (!newToolName.trim()) return;
+    const qty = Math.max(1, Math.floor(Number(newToolQuantity) || 1));
     const item: EventGarageToolItem = {
       id: `gt-${Date.now()}`,
       name: newToolName.trim(),
       category: newToolCategory.trim() || 'Equipment',
-      quantity: Math.max(1, Number(newToolQuantity) || 1),
+      quantity: qty,
+      inUseCount: 0,
       status: 'Available',
       health: newToolHealth,
     };
@@ -3139,29 +3634,34 @@ export const EventManagementAppView: React.FC = () => {
   };
 
   const handleToggleGarageToolStatus = (toolId: string) => {
+    if (!canManageAdmin) return;
     updateActiveEvent(
       (ev) => ({
         ...ev,
-        garageTools: (ev.garageTools || DEFAULT_GARAGE_TOOLS).map((g) =>
-          g.id === toolId
-            ? {
-                ...g,
-                status: g.status === 'Available' ? 'In Use' : 'Available',
-              }
-            : g
-        ),
+        garageTools: (ev.garageTools || DEFAULT_GARAGE_TOOLS).map((g) => {
+          if (g.id !== toolId) return g;
+          const counts = getGarageToolCounts(g);
+          const nextInUse = counts.available > 0 ? counts.total : 0;
+          return {
+            ...g,
+            quantity: counts.total,
+            inUseCount: nextInUse,
+            status: nextInUse >= counts.total ? 'In Use' : 'Available',
+          };
+        }),
       }),
       (prevEv) => {
         const target = (prevEv.garageTools || DEFAULT_GARAGE_TOOLS).find(
           (g) => g.id === toolId
         );
         if (!target) return null;
-        const nextStatus = target.status === 'Available' ? 'In Use' : 'Available';
+        const counts = getGarageToolCounts(target);
+        const nextStatus = counts.available > 0 ? 'In Use' : 'Available';
         return {
           channel: 'garage',
           action: 'status',
           title: `Marked "${target.name}" as ${nextStatus}`,
-          detail: `${target.status} → ${nextStatus} · Qty ${target.quantity}`,
+          detail: `${target.status} → ${nextStatus} · Qty ${counts.total}`,
         };
       }
     );
@@ -3171,6 +3671,7 @@ export const EventManagementAppView: React.FC = () => {
     toolId: string,
     nextHealth: EventGarageToolHealth
   ) => {
+    if (!canManageAdmin) return;
     updateActiveEvent(
       (ev) => ({
         ...ev,
@@ -3199,7 +3700,7 @@ export const EventManagementAppView: React.FC = () => {
   };
 
   const handleDeleteGarageTool = (toolId: string) => {
-    if (effectiveGarageLocked) return;
+    if (!canManageAdmin || effectiveGarageLocked) return;
     updateActiveEvent(
       (ev) => ({
         ...ev,
@@ -3218,6 +3719,308 @@ export const EventManagementAppView: React.FC = () => {
           title: `Removed garage item: "${target.name}"`,
           detail: target.category,
         };
+      }
+    );
+  };
+
+  // Toggle Manager Garage Permission (View Only vs Request Tools) — Admin only
+  const handleToggleMemberGaragePermission = (memberId: string) => {
+    if (!canManageAdmin) return;
+    updateActiveEvent(
+      (ev) => ({
+        ...ev,
+        teamMembers: (ev.teamMembers || DEFAULT_TEAM_MEMBERS).map((m) =>
+          m.id === memberId
+            ? {
+                ...m,
+                garagePermission:
+                  m.garagePermission === 'tools' ? 'view' : 'tools',
+              }
+            : m
+        ),
+      }),
+      (prevEv) => {
+        const target = (prevEv.teamMembers || DEFAULT_TEAM_MEMBERS).find(
+          (m) => m.id === memberId
+        );
+        if (!target) return null;
+        const nextPerm = target.garagePermission === 'tools' ? 'view' : 'tools';
+        return {
+          channel: 'teams',
+          action: 'status',
+          title: `Garage access for ${target.name}: ${
+            nextPerm === 'tools' ? 'Request Tools' : 'View Only'
+          }`,
+          detail: `Permission updated in Teams`,
+        };
+      }
+    );
+  };
+
+  // Update Event Shipping Status (Preparing → Ready to Ship → Shipped) — Admin only
+  const handleSetEventShippingStatus = (
+    projId: string,
+    nextStatus: EventShippingStatus
+  ) => {
+    if (!canManageAdmin) return;
+    const labels: Record<EventShippingStatus, string> = {
+      preparing: 'Preparing',
+      ready: 'Ready to Ship',
+      shipped: 'Shipped to Location',
+    };
+    updateActiveEvent(
+      (ev) => ({
+        ...ev,
+        projects: (ev.projects || DEFAULT_EVENT_PROJECTS).map((p) =>
+          p.id === projId ? { ...p, shippingStatus: nextStatus } : p
+        ),
+      }),
+      (prevEv) => {
+        const target = (prevEv.projects || DEFAULT_EVENT_PROJECTS).find(
+          (p) => p.id === projId
+        );
+        if (!target) return null;
+        return {
+          channel: 'projects',
+          action: 'status',
+          title: `"${target.name}" → ${labels[nextStatus]}`,
+          detail: `Shipping status updated by Admin`,
+        };
+      }
+    );
+  };
+
+  // Tool Request Cart & Approval Handlers
+  const handleAdjustReqCartQty = (toolId: string, nextQty: number, maxAvail: number) => {
+    setReqCart((prev) => {
+      const clamped = Math.max(0, Math.min(maxAvail, Math.floor(nextQty)));
+      if (clamped <= 0) {
+        const copy = { ...prev };
+        delete copy[toolId];
+        return copy;
+      }
+      return { ...prev, [toolId]: clamped };
+    });
+  };
+
+  const handleSubmitToolRequest = () => {
+    if (myGaragePermission !== 'tools') {
+      setReqFeedback({
+        type: 'error',
+        text: 'You only have View permission. Ask the Admin to enable Request Tools.',
+      });
+      return;
+    }
+    const targetProj = visibleProjectsList.find((p) => p.id === reqProjectId) || visibleProjectsList[0];
+    if (!targetProj) {
+      setReqFeedback({
+        type: 'error',
+        text: 'No assigned Event found. Ask the Admin to assign an Event first.',
+      });
+      return;
+    }
+    const toolsById = new Map(
+      (activeEvent?.garageTools || []).map((t) => [t.id, t])
+    );
+    const items: EventToolRequestLineItem[] = [];
+    for (const [toolId, rawQty] of Object.entries(reqCart)) {
+      const tool = toolsById.get(toolId);
+      if (!tool || rawQty <= 0) continue;
+      const counts = getGarageToolCounts(tool);
+      const qty = Math.min(rawQty, counts.available);
+      if (qty > 0) {
+        items.push({
+          toolId: tool.id,
+          toolName: tool.name,
+          quantity: qty,
+          category: tool.category,
+        });
+      }
+    }
+    if (items.length === 0) {
+      setReqFeedback({
+        type: 'error',
+        text: 'Add at least 1 available tool to send a request.',
+      });
+      return;
+    }
+    const { actorName } = getActorIdentity();
+    const request: EventToolRequestItem = {
+      id: `treq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      projectId: targetProj.id,
+      projectName: targetProj.name,
+      requestedByUid: firebaseUser?.uid || 'local-user',
+      requestedByName: actorName.slice(0, 120),
+      status: 'pending',
+      items,
+      ...(reqNote.trim() ? { note: reqNote.trim().slice(0, 500) } : {}),
+      createdAt: new Date().toISOString(),
+    };
+    const summary = items.map((i) => `${i.toolName} ×${i.quantity}`).join(', ');
+    updateActiveEvent(
+      (ev) => ({
+        ...ev,
+        toolRequests: [request, ...(ev.toolRequests || [])],
+      }),
+      {
+        channel: 'garage',
+        action: 'created',
+        title: `Requested tools for "${targetProj.name}"`,
+        detail: `${actorName}: ${summary}`,
+      }
+    );
+    setReqCart({});
+    setReqNote('');
+    setReqFeedback({
+      type: 'success',
+      text: `Request sent for "${targetProj.name}" — waiting for Admin approval.`,
+    });
+  };
+
+  const handleApproveToolRequest = (req: EventToolRequestItem) => {
+    if (!canManageAdmin || !activeEvent || req.status !== 'pending') return;
+    const toolsList = activeEvent.garageTools || [];
+    const shortages: string[] = [];
+    for (const item of req.items) {
+      const tool = toolsList.find((t) => t.id === item.toolId);
+      if (!tool) {
+        shortages.push(`${item.toolName} (removed)`);
+        continue;
+      }
+      const counts = getGarageToolCounts(tool);
+      if (counts.available < item.quantity) {
+        shortages.push(`${item.toolName} (need ${item.quantity}, only ${counts.available} avail)`);
+      }
+    }
+    if (shortages.length > 0) {
+      setReqFeedback({
+        type: 'error',
+        text: `Not enough stock to approve: ${shortages.join(', ')}.`,
+      });
+      return;
+    }
+    const { actorName } = getActorIdentity();
+    const nowIso = new Date().toISOString();
+    const reqByTool = new Map<string, number>();
+    req.items.forEach((it) => {
+      reqByTool.set(it.toolId, (reqByTool.get(it.toolId) || 0) + it.quantity);
+    });
+    const summary = req.items.map((i) => `${i.toolName} ×${i.quantity}`).join(', ');
+    updateActiveEvent(
+      (ev) => ({
+        ...ev,
+        garageTools: (ev.garageTools || []).map((g) => {
+          const addQty = reqByTool.get(g.id) || 0;
+          if (addQty <= 0) return g;
+          const counts = getGarageToolCounts(g);
+          const nextInUse = Math.min(counts.total, counts.inUse + addQty);
+          return {
+            ...g,
+            quantity: counts.total,
+            inUseCount: nextInUse,
+            status: nextInUse >= counts.total ? 'In Use' : 'Available',
+          };
+        }),
+        toolRequests: (ev.toolRequests || []).map((r) =>
+          r.id === req.id
+            ? { ...r, status: 'approved', decidedAt: nowIso, decidedBy: actorName }
+            : r
+        ),
+      }),
+      {
+        channel: 'garage',
+        action: 'status',
+        title: `Approved tools for "${req.projectName}"`,
+        detail: `${summary} · Issued to ${req.requestedByName} (now In Use)`,
+      }
+    );
+    setReqFeedback({
+      type: 'success',
+      text: `Approved! Counts automatically reduced for "${req.projectName}" (${summary}).`,
+    });
+  };
+
+  const handleRejectToolRequest = (req: EventToolRequestItem) => {
+    if (!canManageAdmin || req.status !== 'pending') return;
+    const { actorName } = getActorIdentity();
+    const nowIso = new Date().toISOString();
+    updateActiveEvent(
+      (ev) => ({
+        ...ev,
+        toolRequests: (ev.toolRequests || []).map((r) =>
+          r.id === req.id
+            ? { ...r, status: 'rejected', decidedAt: nowIso, decidedBy: actorName }
+            : r
+        ),
+      }),
+      {
+        channel: 'garage',
+        action: 'status',
+        title: `Rejected tool request for "${req.projectName}"`,
+        detail: `Requested by ${req.requestedByName}`,
+      }
+    );
+    setReqFeedback({
+      type: 'success',
+      text: `Rejected request for "${req.projectName}".`,
+    });
+  };
+
+  const handleReturnToolRequest = (req: EventToolRequestItem) => {
+    if (!canManageAdmin || req.status !== 'approved') return;
+    const nowIso = new Date().toISOString();
+    const retByTool = new Map<string, number>();
+    req.items.forEach((it) => {
+      retByTool.set(it.toolId, (retByTool.get(it.toolId) || 0) + it.quantity);
+    });
+    const summary = req.items.map((i) => `${i.toolName} ×${i.quantity}`).join(', ');
+    updateActiveEvent(
+      (ev) => ({
+        ...ev,
+        garageTools: (ev.garageTools || []).map((g) => {
+          const retQty = retByTool.get(g.id) || 0;
+          if (retQty <= 0) return g;
+          const counts = getGarageToolCounts(g);
+          const nextInUse = Math.max(0, counts.inUse - retQty);
+          return {
+            ...g,
+            quantity: counts.total,
+            inUseCount: nextInUse,
+            status: nextInUse >= counts.total ? 'In Use' : 'Available',
+          };
+        }),
+        toolRequests: (ev.toolRequests || []).map((r) =>
+          r.id === req.id ? { ...r, status: 'returned', returnedAt: nowIso } : r
+        ),
+      }),
+      {
+        channel: 'garage',
+        action: 'status',
+        title: `Returned tools from "${req.projectName}"`,
+        detail: `${summary} · Back in Garage Available stock`,
+      }
+    );
+    setReqFeedback({
+      type: 'success',
+      text: `Marked returned — counts restored to Available for "${req.projectName}".`,
+    });
+  };
+
+  const handleCancelToolRequest = (req: EventToolRequestItem) => {
+    if (req.status !== 'pending') return;
+    if (!canManageAdmin && req.requestedByUid !== (firebaseUser?.uid || 'local-user')) {
+      return;
+    }
+    updateActiveEvent(
+      (ev) => ({
+        ...ev,
+        toolRequests: (ev.toolRequests || []).filter((r) => r.id !== req.id),
+      }),
+      {
+        channel: 'garage',
+        action: 'deleted',
+        title: `Cancelled tool request for "${req.projectName}"`,
+        detail: req.requestedByName,
       }
     );
   };
@@ -3275,7 +4078,7 @@ export const EventManagementAppView: React.FC = () => {
           detail: `To ${item.assignee} · Medium priority`,
         }
       );
-    } else if (activeChannel === 'garage' && canManageOps) {
+    } else if (activeChannel === 'garage' && canManageAdmin) {
       const item: EventGarageToolItem = {
         id: `gt-${Date.now()}`,
         name: text,
@@ -3336,13 +4139,35 @@ export const EventManagementAppView: React.FC = () => {
   );
 
   const assignedTasksList = useMemo(() => {
-    const list = activeEvent?.assignedTasks || DEFAULT_ASSIGNED_TASKS;
+    const list = Array.isArray(activeEvent?.assignedTasks)
+      ? activeEvent.assignedTasks
+      : [];
     if (assignedFilter === 'All') return list;
     return list.filter((t) => t.status === assignedFilter);
   }, [activeEvent, assignedFilter]);
 
-  const projectsList = activeEvent?.projects || DEFAULT_EVENT_PROJECTS;
-  const teamMembersList = activeEvent?.teamMembers || DEFAULT_TEAM_MEMBERS;
+  const projectsList = Array.isArray(activeEvent?.projects)
+    ? activeEvent.projects
+    : [];
+  const visibleProjectsList = useMemo(
+    () => projectsList.filter((p) => isProjectAssignedToCurrentManager(p)),
+    [
+      projectsList,
+      canManageAdmin,
+      firebaseUser?.uid,
+      myTeamMemberProfile,
+      teamAccess.activeMemberLabel,
+    ]
+  );
+  const toolRequestsList = Array.isArray(activeEvent?.toolRequests)
+    ? activeEvent.toolRequests
+    : [];
+  const pendingToolRequestsCount = toolRequestsList.filter(
+    (r) => r.status === 'pending'
+  ).length;
+  const teamMembersList = Array.isArray(activeEvent?.teamMembers)
+    ? activeEvent.teamMembers
+    : [];
   const teamCategoriesList = useMemo(() => {
     const base = activeEvent?.teamCategories || DEFAULT_TEAM_CATEGORIES;
     const fromMembers = teamMembersList
@@ -3444,6 +4269,23 @@ export const EventManagementAppView: React.FC = () => {
                       </div>
                     </div>
 
+                    {/* Team Invites (Gmail Link) */}
+                    {canManageAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsHeaderMenuOpen(false);
+                          openSettingsWithTab('invites');
+                        }}
+                        className="w-full px-3.5 py-2.5 text-left hover:bg-white/60 dark:hover:bg-white/10 transition-colors flex items-center gap-2.5 border-t border-slate-200/50 dark:border-white/10 cursor-pointer"
+                      >
+                        <UserPlus className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          Team Invites (Gmail)
+                        </span>
+                      </button>
+                    )}
+
                     {/* Team Access & Invites */}
                     <button
                       type="button"
@@ -3455,7 +4297,22 @@ export const EventManagementAppView: React.FC = () => {
                     >
                       <KeyRound className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                       <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        Team Access &amp; Invites
+                        Team Access &amp; PIN
+                      </span>
+                    </button>
+
+                    {/* Display & Theme */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsHeaderMenuOpen(false);
+                        openSettingsWithTab('display');
+                      }}
+                      className="w-full px-3.5 py-2.5 text-left hover:bg-white/60 dark:hover:bg-white/10 transition-colors flex items-center gap-2.5 border-t border-slate-200/50 dark:border-white/10 cursor-pointer"
+                    >
+                      <Palette className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        Display &amp; Theme
                       </span>
                     </button>
 
@@ -3482,7 +4339,40 @@ export const EventManagementAppView: React.FC = () => {
           {/* Scrollable List of Event Channels */}
           <div className="flex-1 overflow-y-auto pb-32 bg-transparent">
             {bottomTab === 'chats' && (
-              <div className="divide-y divide-slate-900/[0.06] dark:divide-white/10">
+              <>
+                {!activeEvent &&
+                  !teamAccess.isJoinedSharedSession &&
+                  !isInitialCloudLoading && (
+                    <div className="mx-3 mt-3 mb-2 p-4 rounded-2xl glass-surface border border-slate-200/70 dark:border-white/10 space-y-2.5">
+                      <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                        No events yet
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                        Start fresh to save cloud storage, or load a sample event to explore.
+                      </p>
+                      <div className="flex flex-wrap gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleCreateBlankEvent()}
+                          className="px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          + Create Blank Event
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSeedingSample}
+                          onClick={() => {
+                            void loadSampleEvents();
+                            setMobileShowDetail(true);
+                          }}
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white/80 dark:bg-white/10 hover:bg-white dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                        >
+                          {isSeedingSample ? 'Loading...' : 'Load Sample'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                <div className="divide-y divide-slate-900/[0.06] dark:divide-white/10">
                 {filteredChannelRows.map((row) => {
                   const isActive = activeChannel === row.id;
                   return (
@@ -3532,7 +4422,8 @@ export const EventManagementAppView: React.FC = () => {
                     </button>
                   );
                 })}
-              </div>
+                </div>
+              </>
             )}
 
             {bottomTab === 'updates' && (() => {
@@ -3553,16 +4444,14 @@ export const EventManagementAppView: React.FC = () => {
                 );
               });
 
-              const roleLabelMap: Record<EventAccessRole, string> = {
+              const roleLabelMap: Record<string, string> = {
                 admin: 'Admin',
                 manager: 'Manager',
-                employee: 'Employee',
               };
 
-              const roleToneMap: Record<EventAccessRole, string> = {
+              const roleToneMap: Record<string, string> = {
                 admin: 'text-indigo-700 dark:text-indigo-300',
                 manager: 'text-[#1daa61] dark:text-emerald-400',
-                employee: 'text-sky-700 dark:text-sky-300',
               };
 
               const actionDotMap: Record<EventActivityAction, string> = {
@@ -3579,7 +4468,7 @@ export const EventManagementAppView: React.FC = () => {
                 dashboard: 'Dashboard',
                 checklist: 'Checklist',
                 tasks: 'Tasks',
-                projects: 'Projects',
+                projects: 'Events',
                 teams: 'Teams',
                 garage: 'Garage',
                 calendar: 'Calendar',
@@ -3597,7 +4486,7 @@ export const EventManagementAppView: React.FC = () => {
                         Live Event Updates
                       </h2>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Automatic change log across Admin, Manager &amp; Team
+                        Automatic change log across Admin &amp; Manager
                       </p>
                     </div>
                     <span className="text-xs font-mono tabular-nums font-semibold text-slate-500 dark:text-slate-400">
@@ -3610,7 +4499,7 @@ export const EventManagementAppView: React.FC = () => {
                     {(
                       [
                         { id: 'all', label: 'All' },
-                        { id: 'projects', label: 'Projects' },
+                        { id: 'projects', label: 'Events' },
                         { id: 'checklist', label: 'Checklist' },
                         { id: 'tasks', label: 'Tasks' },
                         { id: 'teams', label: 'Team' },
@@ -3721,15 +4610,19 @@ export const EventManagementAppView: React.FC = () => {
                       target: 'teams' as EventChannelId,
                     },
                     {
-                      name: 'Projects & Workstreams Hub',
-                      members: `${stats.activeProjectsCount} Active Event Projects`,
+                      name: 'Events Hub',
+                      members: `${stats.activeProjectsCount} Active Events`,
                       target: 'projects' as EventChannelId,
                     },
-                    {
-                      name: 'Upcoming Events & Bookings',
-                      members: `${stats.confirmedSubEventsCount} Confirmed · ${stats.totalSubEventsCount} Scheduled`,
-                      target: 'upcoming-events' as EventChannelId,
-                    },
+                    ...(canManageAdmin
+                      ? [
+                          {
+                            name: 'Upcoming Events & Bookings',
+                            members: `${stats.confirmedSubEventsCount} Confirmed · ${stats.totalSubEventsCount} Scheduled`,
+                            target: 'upcoming-events' as EventChannelId,
+                          },
+                        ]
+                      : []),
                   ].map((grp) => (
                     <button
                       key={grp.name}
@@ -3817,7 +4710,7 @@ export const EventManagementAppView: React.FC = () => {
             items={[
               {
                 id: 'chats',
-                label: 'Chats',
+                label: 'Workspace',
                 icon: <MessageSquare className="w-[20px] h-[20px] stroke-[1.9]" />,
                 badge: activeEvent
                   ? activeEvent.tasks.filter((t) => !t.completed).length
@@ -3839,7 +4732,7 @@ export const EventManagementAppView: React.FC = () => {
               },
               {
                 id: 'calls',
-                label: 'Calls',
+                label: 'Contacts',
                 icon: <Phone className="w-[20px] h-[20px] stroke-[1.9]" />,
                 onClick: () => setBottomTab('calls'),
               },
@@ -3910,14 +4803,14 @@ export const EventManagementAppView: React.FC = () => {
 
             {/* Channel Contextual Primary Button + Kanso Role & Access Control */}
             <div className="flex items-center gap-2 shrink-0">
-              {activeChannel === 'projects' && canManageOps && (
+              {activeChannel === 'projects' && canManageAdmin && (
                 <button
                   type="button"
                   onClick={() => setShowAddProjectModal(true)}
                   className="px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>New Project</span>
+                  <span>New Event</span>
                 </button>
               )}
               {activeChannel === 'teams' && canManageAdmin && (
@@ -4006,7 +4899,7 @@ export const EventManagementAppView: React.FC = () => {
                   <span>Schedule Sync</span>
                 </button>
               )}
-              {activeChannel === 'upcoming-events' && canManageOps && (
+              {activeChannel === 'upcoming-events' && canManageAdmin && (
                 <button
                   type="button"
                   onClick={() => setShowAddSubEventModal(true)}
@@ -4045,9 +4938,7 @@ export const EventManagementAppView: React.FC = () => {
                 className={`relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   teamAccess.effectiveRole === 'admin'
                     ? 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-                    : teamAccess.effectiveRole === 'manager'
-                    ? 'border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100/70'
-                    : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100/70'
+                    : 'border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100/70'
                 }`}
               >
                 <Shield className="w-3.5 h-3.5 shrink-0" />
@@ -4069,6 +4960,95 @@ export const EventManagementAppView: React.FC = () => {
 
           {/* Scrollable Channel Conversation / Interactive Light Workspace */}
           <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-5 space-y-4">
+            {isInitialCloudLoading && !activeEvent ? (
+              <div className="max-w-md mx-auto my-20 p-6 rounded-3xl glass-surface text-center space-y-2">
+                <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  Loading your workspace...
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Checking your synced events in Firebase.
+                </p>
+              </div>
+            ) : !activeEvent && !teamAccess.isJoinedSharedSession ? (
+              <div className="max-w-lg mx-auto my-8 sm:my-16 p-6 sm:p-8 rounded-3xl glass-surface space-y-5">
+                <div className="space-y-2">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 text-[#1daa61] dark:text-emerald-400 flex items-center justify-center">
+                    <Calendar className="w-5 h-5" />
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                    Start Your Event Workspace
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                    New accounts start clean with zero sample data saved to Firebase. Create your first event below, or load a sample event only if you want to explore.
+                  </p>
+                </div>
+
+                <form onSubmit={handleCreateBlankEvent} className="space-y-3">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
+                      Event Name
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={newEventTitleInput}
+                      onChange={(e) => setNewEventTitleInput(e.target.value)}
+                      placeholder="e.g., Arjun & Priya Wedding"
+                      className="w-full px-3.5 py-2.5 text-sm glass-inset text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1daa61]/40"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
+                      Category
+                    </label>
+                    <select
+                      value={newEventCategoryInput}
+                      onChange={(e) =>
+                        setNewEventCategoryInput(e.target.value as EventCategory)
+                      }
+                      className="w-full px-3.5 py-2.5 text-sm glass-inset text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1daa61]/40"
+                    >
+                      <option value="Wedding">Wedding</option>
+                      <option value="Reception">Reception</option>
+                      <option value="Corporate">Corporate</option>
+                      <option value="Conference">Conference</option>
+                      <option value="Concert & Show">Concert &amp; Show</option>
+                      <option value="Workshop">Workshop</option>
+                    </select>
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#1daa61] hover:bg-[#178f51] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Create Blank Event</span>
+                  </button>
+                </form>
+
+                <div className="pt-3 border-t border-slate-200/60 dark:border-white/10 flex flex-wrap items-center justify-between gap-2.5">
+                  <button
+                    type="button"
+                    disabled={isSeedingSample}
+                    onClick={() => void loadSampleEvents()}
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white/75 dark:bg-white/10 hover:bg-white dark:hover:bg-white/15 text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    {isSeedingSample ? 'Loading sample...' : 'Load Sample Event'}
+                  </button>
+
+                  {!isCloudAccount && (
+                    <button
+                      type="button"
+                      onClick={() => setIsAuthModalOpen(true)}
+                      className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Cloud className="w-3.5 h-3.5" />
+                      <span>Sign in with Google to save</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <>
             {/* Date Header */}
             <div className="flex justify-center">
               <span className="text-[11px] text-slate-500 font-medium">
@@ -4101,7 +5081,7 @@ export const EventManagementAppView: React.FC = () => {
               </div>
             )}
 
-            {/* Active Shared Cloud Session Strip (Manager / Employee joined via Invite) */}
+            {/* Active Shared Cloud Session Strip (Manager joined via Invite) */}
             {teamAccess.isJoinedSharedSession && teamAccess.activeJoinedRef && (
               <div className="max-w-4xl mx-auto rounded-xl border border-slate-200 bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs text-slate-700 min-w-0">
@@ -4206,7 +5186,7 @@ export const EventManagementAppView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Employee / Manager Personal Shift Check-In & My Tasks Strip */}
+                  {/* Manager Personal Shift Check-In & My Tasks Strip */}
                   {!canManageAdmin && (
                     <div className="px-5 py-3 bg-[#F7F8F9] border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
                       <div className="flex items-center gap-2 text-xs text-slate-700">
@@ -4268,27 +5248,21 @@ export const EventManagementAppView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* 4-Column Tabular KPI Strip (Role-Aware, Single Surface, Hairline Dividers) */}
+                  {/* 4-Column Tabular KPI Strip (Admin vs Manager, Single Surface, Hairline Dividers) */}
                   <div className="grid grid-cols-2 xl:grid-cols-4 divide-y xl:divide-y-0 divide-x divide-slate-100">
                     <button
                       type="button"
-                      onClick={() =>
-                        handleSelectChannel(isEmployeeRole ? 'checklist' : 'tasks')
-                      }
+                      onClick={() => handleSelectChannel('tasks')}
                       className="p-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
                     >
                       <div className="text-[11px] font-medium text-slate-500">
-                        {isEmployeeRole ? 'My Pending Tasks' : 'Assigned Tasks'}
+                        Assigned Tasks
                       </div>
                       <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-1">
-                        {isEmployeeRole
-                          ? myAssignedChecklistCount
-                          : stats.activeAssignedTasks}
+                        {stats.activeAssignedTasks}
                       </div>
                       <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
-                        {isEmployeeRole
-                          ? `${stats.completedTasks}/${stats.totalTasks} checklist done`
-                          : `${stats.doneAssignedTasks} completed`}
+                        {stats.doneAssignedTasks} completed
                       </div>
                     </button>
 
@@ -4310,31 +5284,23 @@ export const EventManagementAppView: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() =>
-                        handleSelectChannel(isEmployeeRole ? 'garage' : 'teams')
-                      }
+                      onClick={() => handleSelectChannel('teams')}
                       className="p-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
                     >
                       <div className="text-[11px] font-medium text-slate-500">
-                        {isEmployeeRole ? 'Garage Tools' : 'Team & Garage'}
+                        Team &amp; Garage
                       </div>
                       <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-1">
-                        {isEmployeeRole
-                          ? `${stats.availableGarageCount}/${stats.totalGarageCount}`
-                          : `${stats.onSiteTeamCount}/${stats.teamCount}`}
+                        {stats.onSiteTeamCount}/{stats.teamCount}
                       </div>
                       <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
-                        {isEmployeeRole
-                          ? stats.garageIssuesCount > 0
-                            ? `${stats.garageIssuesCount} need attention`
-                            : 'All tools healthy'
-                          : `${stats.availableGarageCount}/${stats.totalGarageCount} tools ready${
-                              stats.garageIssuesCount > 0
-                                ? ` · ${stats.garageIssuesCount} health alert${
-                                    stats.garageIssuesCount > 1 ? 's' : ''
-                                  }`
-                                : ''
-                            }`}
+                        {`${stats.availableGarageCount}/${stats.totalGarageCount} tools ready${
+                          stats.garageIssuesCount > 0
+                            ? ` · ${stats.garageIssuesCount} health alert${
+                                stats.garageIssuesCount > 1 ? 's' : ''
+                              }`
+                            : ''
+                        }`}
                       </div>
                     </button>
 
@@ -4359,47 +5325,20 @@ export const EventManagementAppView: React.FC = () => {
                             : ''}
                         </div>
                       </button>
-                    ) : teamAccess.effectiveRole === 'manager' ? (
-                      <button
-                        type="button"
-                        onClick={() => handleSelectChannel('upcoming-events')}
-                        className="p-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
-                      >
-                        <div className="text-[11px] font-medium text-slate-500">
-                          Upcoming Events
-                        </div>
-                        <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-1">
-                          {stats.totalSubEventsCount}
-                        </div>
-                        <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
-                          {stats.confirmedSubEventsCount} confirmed · ready to run
-                        </div>
-                      </button>
                     ) : (
                       <button
                         type="button"
-                        onClick={() => {
-                          setChecklistFilter('overdue');
-                          handleSelectChannel('checklist');
-                        }}
+                        onClick={() => handleSelectChannel('calendar')}
                         className="p-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
                       >
                         <div className="text-[11px] font-medium text-slate-500">
-                          Overdue Deadlines
+                          Event Schedule
                         </div>
-                        <div
-                          className={`text-lg font-bold font-mono tabular-nums mt-1 ${
-                            stats.overdueTasksCount > 0
-                              ? 'text-rose-700'
-                              : 'text-emerald-700'
-                          }`}
-                        >
-                          {stats.overdueTasksCount}
+                        <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-1">
+                          {activeEvent?.sessions?.length || 0}
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          {stats.overdueTasksCount > 0
-                            ? 'Needs immediate action'
-                            : 'All deadlines on track'}
+                        <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
+                          Calendar &amp; sync timeline
                         </div>
                       </button>
                     )}
@@ -4622,73 +5561,77 @@ export const EventManagementAppView: React.FC = () => {
                       </div>
                     )}
 
-                    <div className="px-4 py-3 border-t border-b border-slate-100 bg-slate-50/40 flex items-center justify-between">
-                      <h3 className="text-xs font-bold text-slate-900">
-                        Upcoming Events
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={() => handleSelectChannel('upcoming-events')}
-                        className="text-xs font-semibold text-[#1daa61] hover:underline cursor-pointer"
-                      >
-                        Manage
-                      </button>
-                    </div>
-
-                    {dashboardSlices.upcomingEventsPreview.length === 0 ? (
-                      <div className="px-4 py-5 text-xs text-slate-500">
-                        No upcoming events scheduled yet.
-                      </div>
-                    ) : (
-                      <div className="divide-y divide-slate-100">
-                        {dashboardSlices.upcomingEventsPreview.map((sub) => (
+                    {canManageAdmin && (
+                      <>
+                        <div className="px-4 py-3 border-t border-b border-slate-100 bg-slate-50/40 flex items-center justify-between">
+                          <h3 className="text-xs font-bold text-slate-900">
+                            Upcoming Events
+                          </h3>
                           <button
-                            key={sub.id}
                             type="button"
                             onClick={() => handleSelectChannel('upcoming-events')}
-                            className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+                            className="text-xs font-semibold text-[#1daa61] hover:underline cursor-pointer"
                           >
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-slate-900 truncate">
-                                {sub.title}
-                              </div>
-                              <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5 truncate">
-                                {sub.date} · {sub.startTime || sub.time} · {sub.venueName}
-                              </div>
-                            </div>
-                            <span
-                              className={`text-[11px] font-semibold shrink-0 ${
-                                sub.status === 'Confirmed'
-                                  ? 'text-emerald-700'
-                                  : 'text-amber-700'
-                              }`}
-                            >
-                              {sub.status}
-                            </span>
+                            Manage
                           </button>
-                        ))}
-                      </div>
+                        </div>
+
+                        {dashboardSlices.upcomingEventsPreview.length === 0 ? (
+                          <div className="px-4 py-5 text-xs text-slate-500">
+                            No upcoming events scheduled yet.
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-slate-100">
+                            {dashboardSlices.upcomingEventsPreview.map((sub) => (
+                              <button
+                                key={sub.id}
+                                type="button"
+                                onClick={() => handleSelectChannel('upcoming-events')}
+                                className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-slate-900 truncate">
+                                    {sub.title}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5 truncate">
+                                    {sub.date} · {sub.startTime || sub.time} · {sub.venueName}
+                                  </div>
+                                </div>
+                                <span
+                                  className={`text-[11px] font-semibold shrink-0 ${
+                                    sub.status === 'Confirmed'
+                                      ? 'text-emerald-700'
+                                      : 'text-amber-700'
+                                  }`}
+                                >
+                                  {sub.status}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
                     )}
                   </section>
 
-                  {/* Right: Active Projects + Channel Directory */}
+                  {/* Right: Active Events + Channel Directory */}
                   <section className="glass-surface rounded-3xl overflow-hidden">
                     <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
                       <h3 className="text-xs font-bold text-slate-900">
-                        Active Projects
+                        Active Events
                       </h3>
                       <button
                         type="button"
                         onClick={() => handleSelectChannel('projects')}
                         className="text-xs font-semibold text-[#1daa61] hover:underline cursor-pointer"
                       >
-                        Open Projects
+                        Open Events
                       </button>
                     </div>
 
                     {dashboardSlices.activeProjectsPreview.length === 0 ? (
                       <div className="px-4 py-5 text-xs text-slate-500">
-                        No projects yet. Confirm an upcoming event or create a project.
+                        No events yet. Confirm an upcoming event or create an event.
                       </div>
                     ) : (
                       <div className="divide-y divide-slate-100">
@@ -4775,8 +5718,18 @@ export const EventManagementAppView: React.FC = () => {
                 .trim()
                 .toLowerCase();
               const memberFirstToken = memberLabelLower.split(/\s+/)[0] || '';
+              const visibleProjectIds = new Set(
+                visibleProjectsList.map((p) => p.id)
+              );
               const filteredChecklistTasks = (activeEvent?.tasks || []).filter(
                 (t) => {
+                  // Managers only see checklist items linked to their assigned Events
+                  // (Admin's personal checklists without a projectId stay Admin-only)
+                  if (!canManageAdmin) {
+                    if (!t.projectId || !visibleProjectIds.has(t.projectId)) {
+                      return false;
+                    }
+                  }
                   if (checklistFilter === 'mine') {
                     const a = (t.assignee || '').toLowerCase();
                     return (
@@ -5388,31 +6341,48 @@ export const EventManagementAppView: React.FC = () => {
               </div>
             )}
 
-            {/* 4. NEW CHAT: PROJECTS CHANNEL VIEW (Edit Event, Assign Manager & Workers from Teams, Update Teams Chat) */}
+            {/* 4. EVENTS CHANNEL VIEW (Renamed from Projects; Manager sees ONLY assigned Events) */}
             {activeChannel === 'projects' && (
               <div className="max-w-2xl mx-auto space-y-3">
                 <div className="glass-surface rounded-3xl p-4 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">
-                      Event Projects &amp; Workstreams
+                      {canManageAdmin ? 'Confirmed Events' : 'My Assigned Events'}
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Edit any project to assign a Manager &amp; Workers from Teams and auto-update the Teams chat
+                      {canManageAdmin
+                        ? 'Assign a Manager & Workers from Teams, manage checklists, and confirm Ready to Ship'
+                        : 'Showing only Events assigned to your account · request Garage tools when permitted'}
                     </p>
                   </div>
-                  {canManageOps && (
+                  {canManageAdmin && (
                     <button
                       type="button"
                       onClick={() => setShowAddProjectModal(true)}
                       className="px-3 py-1.5 rounded-xl bg-[#6366f1] hover:bg-indigo-600 text-white text-xs font-bold cursor-pointer"
                     >
-                      + New Project
+                      + New Event
                     </button>
                   )}
                 </div>
 
+                {visibleProjectsList.length === 0 && (
+                  <div className="glass-surface rounded-3xl p-6 text-center space-y-1.5">
+                    <p className="text-xs font-bold text-slate-700">
+                      {canManageAdmin
+                        ? 'No confirmed Events yet.'
+                        : 'No Events assigned to you yet.'}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {canManageAdmin
+                        ? 'Confirm an entry in Upcoming Events or tap + New Event.'
+                        : 'Ask the Event Admin to assign you as Manager on an Event.'}
+                    </p>
+                  </div>
+                )}
+
                 <div className="space-y-3">
-                  {projectsList.map((proj) => {
+                  {visibleProjectsList.map((proj) => {
                     const isEditingProj = editingProjectId === proj.id;
                     const assignedManager =
                       proj.manager || proj.lead || 'Aarav Mehta';
@@ -5423,6 +6393,17 @@ export const EventManagementAppView: React.FC = () => {
                     const workersFromTeams = teamMembersList.filter(
                       (m) => m.category !== 'Managers'
                     );
+                    const projToolReqs = toolRequestsList.filter(
+                      (r) => r.projectId === proj.id
+                    );
+                    const projPendingReqs = projToolReqs.filter(
+                      (r) => r.status === 'pending'
+                    ).length;
+                    const projApprovedReqs = projToolReqs.filter(
+                      (r) => r.status === 'approved'
+                    ).length;
+                    const shipStatus: EventShippingStatus =
+                      proj.shippingStatus || 'preparing';
 
                     return (
                       <div
@@ -5437,6 +6418,21 @@ export const EventManagementAppView: React.FC = () => {
                               </span>
                               <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[11px] font-bold">
                                 {proj.status}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                  shipStatus === 'shipped'
+                                    ? 'bg-sky-50 text-sky-700 border-sky-200'
+                                    : shipStatus === 'ready'
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                                }`}
+                              >
+                                {shipStatus === 'shipped'
+                                  ? 'Shipped to Location'
+                                  : shipStatus === 'ready'
+                                  ? 'Ready to Ship'
+                                  : 'Preparing'}
                               </span>
                             </div>
                             <div className="text-xs text-slate-500 mt-0.5">
@@ -5526,17 +6522,91 @@ export const EventManagementAppView: React.FC = () => {
                           )}
                         </div>
 
+                        {/* Garage Tools & Shipping Readiness Row */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {projPendingReqs > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleSelectChannel('garage')}
+                                className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 font-semibold cursor-pointer"
+                              >
+                                {projPendingReqs} tool request{projPendingReqs > 1 ? 's' : ''} awaiting approval
+                              </button>
+                            )}
+                            {projApprovedReqs > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleSelectChannel('garage')}
+                                className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold cursor-pointer"
+                              >
+                                {projApprovedReqs} tool batch{projApprovedReqs > 1 ? 'es' : ''} issued (In Use)
+                              </button>
+                            )}
+                            {!canManageAdmin && myGaragePermission === 'tools' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReqProjectId(proj.id);
+                                  handleSelectChannel('garage');
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer"
+                              >
+                                Request Tools in Garage →
+                              </button>
+                            )}
+                          </div>
+
+                          {canManageAdmin && (
+                            <div className="flex items-center gap-1.5">
+                              {shipStatus === 'preparing' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleSetEventShippingStatus(proj.id, 'ready')
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+                                >
+                                  Mark Ready to Ship
+                                </button>
+                              )}
+                              {shipStatus === 'ready' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleSetEventShippingStatus(proj.id, 'shipped')
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold cursor-pointer"
+                                >
+                                  Confirm Shipped
+                                </button>
+                              )}
+                              {shipStatus === 'shipped' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleSetEventShippingStatus(proj.id, 'preparing')
+                                  }
+                                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 font-semibold cursor-pointer"
+                                >
+                                  Reset Status
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
                         {/* Inline Editor: Edit Event Details + Select Manager & Workers from Teams */}
                         {isEditingProj && (
                           <div className="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-200 space-y-3">
                             <div className="text-xs font-bold text-indigo-950">
-                              Edit Event Project &amp; Assign Manager / Workers from Teams
+                              Edit Event &amp; Assign Manager / Workers from Teams
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                               <div className="sm:col-span-2">
                                 <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
-                                  Event / Project Title
+                                  Event Title
                                 </label>
                                 <input
                                   type="text"
@@ -5688,11 +6758,11 @@ export const EventManagementAppView: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => openAccessModal('invite')}
+                          onClick={() => openSettingsWithTab('invites')}
                           className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                         >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          <span>Invite &amp; Roles</span>
+                          <UserPlus className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Invite by Gmail</span>
                         </button>
 
                         {!effectiveTeamsLocked && (
@@ -5781,6 +6851,37 @@ export const EventManagementAppView: React.FC = () => {
                     </div>
                   )}
 
+                  {/* Quick Add Worker (Name only — no account or invite needed) */}
+                  {canManageAdmin && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!quickWorkerName.trim()) return;
+                        handleAddWorkerByName(quickWorkerName);
+                        setQuickWorkerName('');
+                      }}
+                      className="flex flex-wrap sm:flex-nowrap items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200/80"
+                    >
+                      <div className="flex-1 min-w-[160px] flex items-center gap-2">
+                        <UserPlus className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <input
+                          type="text"
+                          value={quickWorkerName}
+                          onChange={(e) => setQuickWorkerName(e.target.value)}
+                          placeholder="Add worker by name only (no account needed)..."
+                          className="w-full bg-transparent text-xs text-slate-900 placeholder:text-slate-500 outline-none"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={!quickWorkerName.trim()}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        + Add Worker
+                      </button>
+                    </form>
+                  )}
+
                   {/* Create New Team Category Input Row (Only when Unlocked) */}
                   {!effectiveTeamsLocked && showNewCategoryInput && (
                     <form
@@ -5855,14 +6956,14 @@ export const EventManagementAppView: React.FC = () => {
                 <div className="glass-surface rounded-3xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                      Active Project Assignments (Synced from Projects)
+                      Active Event Assignments (Synced from Events)
                     </h4>
                     <button
                       type="button"
                       onClick={() => handleSelectChannel('projects')}
                       className="text-xs font-bold text-[#6366f1] hover:underline cursor-pointer"
                     >
-                      Manage in Projects →
+                      Manage in Events →
                     </button>
                   </div>
                   <div className="grid grid-cols-1 gap-2">
@@ -6004,22 +7105,33 @@ export const EventManagementAppView: React.FC = () => {
                                       <span className="text-sm font-bold text-slate-900 truncate">
                                         {member.name}
                                       </span>
-                                      <span
-                                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                                          isManagerCat
-                                            ? 'bg-indigo-100 text-indigo-800'
-                                            : isWorkerCat
-                                            ? 'bg-emerald-100 text-emerald-800'
-                                            : 'bg-pink-100 text-pink-800'
-                                        }`}
-                                      >
-                                        {member.category || 'Workers'}
-                                      </span>
-                                    </div>
-                                    <div className="text-xs text-slate-500 truncate mt-0.5">
-                                      {member.role} · {member.department} ·{' '}
-                                      {member.phone}
-                                    </div>
+                                        <span
+                                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                            isManagerCat
+                                              ? 'bg-indigo-100 text-indigo-800'
+                                              : isWorkerCat
+                                              ? 'bg-emerald-100 text-emerald-800'
+                                              : 'bg-pink-100 text-pink-800'
+                                          }`}
+                                        >
+                                          {member.category || 'Workers'}
+                                        </span>
+                                        {member.memberUid && (
+                                          <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                            Joined
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="text-xs text-slate-500 truncate mt-0.5">
+                                        {[member.role, member.department, member.phone]
+                                          .filter(Boolean)
+                                          .join(' · ')}
+                                      </div>
+                                      {member.email && (
+                                        <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                                          {member.email}
+                                        </div>
+                                      )}
                                     {memberProjects.length > 0 && (
                                       <div className="mt-1 flex flex-wrap items-center gap-1">
                                         {memberProjects.map((mp) => (
@@ -6035,7 +7147,27 @@ export const EventManagementAppView: React.FC = () => {
                                   </div>
                                 </div>
 
-                                <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                                <div className="flex flex-wrap items-center gap-2 self-end sm:self-center shrink-0">
+                                  {/* Manager Garage Permission Toggle (View Only vs Request Tools) — Admin only */}
+                                  {isManagerCat && canManageAdmin && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleToggleMemberGaragePermission(member.id)
+                                      }
+                                      className={`px-2 py-1 rounded-lg border text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                                        member.garagePermission === 'tools'
+                                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                                      }`}
+                                      title="Control whether this Manager can only view Garage or request tools"
+                                    >
+                                      {member.garagePermission === 'tools'
+                                        ? 'Garage: Request Tools'
+                                        : 'Garage: View Only'}
+                                    </button>
+                                  )}
+
                                   {/* Category Switcher (Enabled only when Unlocked) */}
                                   {!effectiveTeamsLocked && (
                                     <select
@@ -6108,9 +7240,9 @@ export const EventManagementAppView: React.FC = () => {
             {/* 5B. GARAGE DASHBOARD & TOOLS INVENTORY (Kanso: Availability and Tool Health strictly separate) */}
             {activeChannel === 'garage' && (() => {
               const filteredTools = garageDashboard.tools.filter((item) => {
-                if (garageFilter === 'available' && item.status !== 'Available')
+                if (garageFilter === 'available' && item.availableCount <= 0)
                   return false;
-                if (garageFilter === 'in-use' && item.status !== 'In Use')
+                if (garageFilter === 'in-use' && item.inUseCount <= 0)
                   return false;
                 if (garageHealthFilter === 'issues' && item.health === 'Good')
                   return false;
@@ -6212,8 +7344,8 @@ export const EventManagementAppView: React.FC = () => {
                             </span>
                             <span className="font-mono tabular-nums font-semibold text-slate-900">
                               {garageDashboard.availabilityPercent}% (
-                              {garageDashboard.availableCount} available ·{' '}
-                              {garageDashboard.inUseCount} in use)
+                              {garageDashboard.availableUnits} avail ·{' '}
+                              {garageDashboard.inUseUnits} in use)
                             </span>
                           </div>
                           <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
@@ -6460,10 +7592,283 @@ export const EventManagementAppView: React.FC = () => {
                     </section>
                   )}
 
-                  {/* 3. Tool Inventory Card (Add Tool + Separate Availability & Health Filters + Rows) */}
+                  {/* 2B. Feedback Banner for Tool Requests / Approvals */}
+                  {reqFeedback && (
+                    <div
+                      className={`px-4 py-2.5 rounded-2xl border flex items-center justify-between gap-2 text-xs font-medium ${
+                        reqFeedback.type === 'success'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-rose-50 border-rose-200 text-rose-800'
+                      }`}
+                    >
+                      <span>{reqFeedback.text}</span>
+                      <button
+                        type="button"
+                        onClick={() => setReqFeedback(null)}
+                        className="p-0.5 hover:opacity-70 cursor-pointer"
+                        aria-label="Dismiss message"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* 2C. Manager Permission Banner & Request Cart (Only for Managers) */}
+                  {!canManageAdmin && (
+                    <section className="glass-surface rounded-3xl p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-900">
+                            {myGaragePermission === 'tools'
+                              ? 'Request Tools for Your Event'
+                              : 'Garage View Access Only'}
+                          </h3>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            {myGaragePermission === 'tools'
+                              ? 'Pick an assigned Event, add available tools below, and send a request for Admin approval.'
+                              : 'You have View permission only. Ask the Event Admin to switch your Garage permission to Request Tools in Teams.'}
+                          </p>
+                        </div>
+                        <span
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                            myGaragePermission === 'tools'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {myGaragePermission === 'tools'
+                            ? 'Permission: Tools'
+                            : 'Permission: View'}
+                        </span>
+                      </div>
+
+                      {myGaragePermission === 'tools' && (
+                        <div className="space-y-2.5 pt-1 border-t border-slate-100">
+                          {visibleProjectsList.length === 0 ? (
+                            <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                              No Events are assigned to you yet. Ask the Admin to assign an Event before requesting tools.
+                            </div>
+                          ) : (
+                            <>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label
+                                  htmlFor="garage-req-event"
+                                  className="text-[11px] font-semibold text-slate-600 shrink-0"
+                                >
+                                  Assigned Event:
+                                </label>
+                                <select
+                                  id="garage-req-event"
+                                  value={
+                                    visibleProjectsList.some((p) => p.id === reqProjectId)
+                                      ? reqProjectId
+                                      : visibleProjectsList[0]?.id || ''
+                                  }
+                                  onChange={(e) => setReqProjectId(e.target.value)}
+                                  className="flex-1 min-w-[180px] px-3 py-1.5 text-xs rounded-xl bg-white border border-slate-200 text-slate-900 font-semibold"
+                                >
+                                  {visibleProjectsList.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.name} ({p.deadline})
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              {Object.keys(reqCart).length > 0 && (
+                                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                                  <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wide">
+                                    Selected Tools ({Object.values(reqCart).reduce((a, b) => a + b, 0)} units)
+                                  </div>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {Object.entries(reqCart).map(([toolId, qty]) => {
+                                      const t = garageDashboard.tools.find((g) => g.id === toolId);
+                                      if (!t) return null;
+                                      return (
+                                        <span
+                                          key={toolId}
+                                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs text-slate-800 font-medium"
+                                        >
+                                          {t.name} ×{qty}
+                                          <button
+                                            type="button"
+                                            onClick={() => handleAdjustReqCartQty(toolId, 0, t.availableCount)}
+                                            className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                                            aria-label={`Remove ${t.name}`}
+                                          >
+                                            <X className="w-3 h-3" />
+                                          </button>
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                                    <input
+                                      type="text"
+                                      value={reqNote}
+                                      onChange={(e) => setReqNote(e.target.value)}
+                                      placeholder="Optional note (e.g., pickup time or stage)..."
+                                      className="flex-1 min-w-[160px] px-3 py-1.5 text-xs rounded-xl bg-white border border-slate-200 text-slate-900"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={handleSubmitToolRequest}
+                                      className="px-3.5 py-1.5 rounded-xl bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                                    >
+                                      Request Tools for Approval
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                  )}
+
+                  {/* 2D. Tool Requests Queue (Admin Approval + Manager Request Tracking) */}
+                  {(canManageAdmin || toolRequestsList.length > 0) && (() => {
+                    const activeReqs = toolRequestsList.filter(
+                      (r) => r.status === 'pending' || r.status === 'approved'
+                    );
+                    const historyReqs = toolRequestsList.filter(
+                      (r) => r.status === 'rejected' || r.status === 'returned'
+                    );
+                    const visibleReqs = showReqHistory ? toolRequestsList : activeReqs;
+                    if (!canManageAdmin && visibleReqs.length === 0 && historyReqs.length === 0) {
+                      return null;
+                    }
+                    return (
+                      <section className="glass-surface rounded-3xl overflow-hidden">
+                        <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <h3 className="text-xs font-bold text-slate-900">
+                              {canManageAdmin
+                                ? 'Garage Tool Requests & Approvals'
+                                : 'My Tool Requests'}
+                            </h3>
+                            {pendingToolRequestsCount > 0 && (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                {pendingToolRequestsCount} waiting
+                              </span>
+                            )}
+                          </div>
+                          {historyReqs.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setShowReqHistory((p) => !p)}
+                              className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
+                            >
+                              {showReqHistory
+                                ? 'Hide history'
+                                : `Show history (${historyReqs.length})`}
+                            </button>
+                          )}
+                        </div>
+
+                        {visibleReqs.length === 0 ? (
+                          <div className="px-4 py-4 text-xs text-slate-500">
+                            No pending or issued tool requests right now.
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-slate-100">
+                            {visibleReqs.map((req) => {
+                              const isPending = req.status === 'pending';
+                              const isApproved = req.status === 'approved';
+                              const isReturned = req.status === 'returned';
+                              return (
+                                <div
+                                  key={req.id}
+                                  className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                                >
+                                  <div className="min-w-0 space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-xs font-bold text-slate-900">
+                                        {req.projectName}
+                                      </span>
+                                      <span
+                                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                          isPending
+                                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                            : isApproved
+                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                            : isReturned
+                                            ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                            : 'bg-rose-50 text-rose-700 border-rose-200'
+                                        }`}
+                                      >
+                                        {isPending
+                                          ? 'Waiting for Admin Approval'
+                                          : isApproved
+                                          ? 'Approved · In Use'
+                                          : isReturned
+                                          ? 'Returned'
+                                          : 'Rejected'}
+                                      </span>
+                                    </div>
+                                    <div className="text-[11px] text-slate-600">
+                                      {req.items.map((it) => `${it.toolName} ×${it.quantity}`).join(', ')}
+                                    </div>
+                                    <div className="text-[10px] text-slate-400">
+                                      By {req.requestedByName}
+                                      {req.note ? ` · "${req.note}"` : ''}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    {canManageAdmin && isPending && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleApproveToolRequest(req)}
+                                          className="px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-[11px] font-bold cursor-pointer"
+                                        >
+                                          Approve &amp; Issue
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRejectToolRequest(req)}
+                                          className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer"
+                                        >
+                                          Reject
+                                        </button>
+                                      </>
+                                    )}
+                                    {canManageAdmin && isApproved && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleReturnToolRequest(req)}
+                                        className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-semibold cursor-pointer"
+                                      >
+                                        Mark Returned
+                                      </button>
+                                    )}
+                                    {!canManageAdmin &&
+                                      isPending &&
+                                      req.requestedByUid === (firebaseUser?.uid || 'local-user') && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleCancelToolRequest(req)}
+                                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-semibold cursor-pointer"
+                                        >
+                                          Cancel
+                                        </button>
+                                      )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </section>
+                    );
+                  })()}
+
+                  {/* 3. Tool Inventory Card (Add Tool [Admin Only] + Separate Availability & Health Filters + Rows) */}
                   <section className="glass-surface rounded-3xl overflow-hidden">
-                    {/* Add Tool Form (Admin & Manager only; Employees toggle Availability & report Tool Health) */}
-                    {canManageOps && (
+                    {/* Add Tool Form — ADMIN ONLY */}
+                    {canManageAdmin && (
                       <form
                         onSubmit={handleAddGarageTool}
                         className="p-4 border-b border-slate-100 space-y-2.5"
@@ -6621,84 +8026,169 @@ export const EventManagementAppView: React.FC = () => {
                     ) : (
                       <div className="divide-y divide-slate-100">
                         {filteredTools.map((tool) => {
-                          const isAvailable = tool.status === 'Available';
+                          const isAvailable = tool.availableCount > 0;
                           const healthMeta = getGarageHealthMeta(tool.health);
+                          const inCartQty = reqCart[tool.id] || 0;
+                          const myAssignedEventIds = new Set(
+                            visibleProjectsList.map((p) => p.id)
+                          );
+                          const issuedForMyEvent = toolRequestsList.some(
+                            (r) =>
+                              r.status === 'approved' &&
+                              myAssignedEventIds.has(r.projectId) &&
+                              r.items.some((it) => it.toolId === tool.id)
+                          );
                           return (
                             <div
                               key={tool.id}
-                              className="group px-4 py-3 flex flex-col sm:grid sm:grid-cols-[1fr_110px_144px_32px] sm:items-center gap-2.5 sm:gap-3 hover:bg-slate-50/70 transition-colors"
+                              className="group px-4 py-3 flex flex-col sm:grid sm:grid-cols-[1fr_148px_144px_32px] sm:items-center gap-2.5 sm:gap-3 hover:bg-slate-50/70 transition-colors"
                             >
-                              {/* Tool Name + Unboxed Metadata */}
+                              {/* Tool Name + Live Unit Counts */}
                               <div className="min-w-0">
-                                <div className="text-xs sm:text-sm text-slate-900 font-medium truncate">
-                                  {tool.name}
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-xs sm:text-sm text-slate-900 font-medium truncate">
+                                    {tool.name}
+                                  </span>
+                                  {!canManageAdmin && issuedForMyEvent && (
+                                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                                      In Use (Your Event)
+                                    </span>
+                                  )}
                                 </div>
-                                <div className="mt-0.5 text-[11px] text-slate-500 flex items-center gap-1.5">
+                                <div className="mt-0.5 text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5">
                                   <span className="truncate">
                                     {tool.category}
                                   </span>
                                   <span aria-hidden="true">·</span>
-                                  <span className="font-mono tabular-nums shrink-0">
-                                    ×{tool.quantity}
+                                  <span className="font-mono tabular-nums shrink-0 text-slate-700 font-semibold">
+                                    {tool.availableCount} avail
+                                  </span>
+                                  {tool.inUseCount > 0 && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="font-mono tabular-nums shrink-0 text-amber-700 font-semibold">
+                                        {tool.inUseCount} in use
+                                      </span>
+                                    </>
+                                  )}
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono tabular-nums shrink-0 text-slate-400">
+                                    {tool.quantity} total
                                   </span>
                                 </div>
                               </div>
 
-                              {/* Independent Control 1: Availability Toggle */}
+                              {/* Control 1: Admin Availability Toggle OR Manager Tool Request Stepper */}
                               <div className="flex items-center justify-between sm:justify-start gap-2">
                                 <span className="text-[11px] text-slate-400 sm:hidden">
-                                  Availability
+                                  {canManageAdmin ? 'Availability' : 'Request'}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleToggleGarageToolStatus(tool.id)
-                                  }
-                                  className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                                    isAvailable
-                                      ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100/70'
-                                      : 'border-slate-200 bg-slate-100/80 text-slate-700 hover:bg-slate-200/70'
-                                  }`}
-                                  title="Toggle availability (Available / In Use)"
-                                >
-                                  {tool.status}
-                                </button>
+                                {canManageAdmin ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleToggleGarageToolStatus(tool.id)
+                                    }
+                                    className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                                      isAvailable
+                                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100/70'
+                                        : 'border-slate-200 bg-slate-100/80 text-slate-700 hover:bg-slate-200/70'
+                                    }`}
+                                    title="Toggle availability (Available / All In Use)"
+                                  >
+                                    {isAvailable ? `${tool.availableCount} Available` : 'All In Use'}
+                                  </button>
+                                ) : myGaragePermission === 'tools' && isAvailable && visibleProjectsList.length > 0 ? (
+                                  inCartQty > 0 ? (
+                                    <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-emerald-50 border border-emerald-200">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleAdjustReqCartQty(tool.id, inCartQty - 1, tool.availableCount)
+                                        }
+                                        className="w-6 h-6 rounded-md bg-white text-slate-800 text-xs font-bold cursor-pointer"
+                                      >
+                                        −
+                                      </button>
+                                      <span className="w-6 text-center text-xs font-mono font-bold text-emerald-800">
+                                        {inCartQty}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleAdjustReqCartQty(tool.id, inCartQty + 1, tool.availableCount)
+                                        }
+                                        className="w-6 h-6 rounded-md bg-white text-slate-800 text-xs font-bold cursor-pointer"
+                                      >
+                                        +
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleAdjustReqCartQty(tool.id, 1, tool.availableCount)
+                                      }
+                                      className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                                    >
+                                      + Request
+                                    </button>
+                                  )
+                                ) : (
+                                  <span
+                                    className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold whitespace-nowrap ${
+                                      isAvailable
+                                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800'
+                                        : 'border-slate-200 bg-slate-100/80 text-slate-600'
+                                    }`}
+                                  >
+                                    {isAvailable ? 'Available' : 'In Use'}
+                                  </span>
+                                )}
                               </div>
 
-                              {/* Independent Control 2: Tool Health Selector */}
+                              {/* Control 2: Tool Health (Admin edits, Manager views) */}
                               <div className="flex items-center justify-between sm:justify-start gap-2">
                                 <span className="text-[11px] text-slate-400 sm:hidden">
                                   Tool Health
                                 </span>
-                                <select
-                                  aria-label={`Tool health for ${tool.name}`}
-                                  value={tool.health}
-                                  onChange={(e) =>
-                                    handleUpdateGarageToolHealth(
-                                      tool.id,
-                                      e.target.value as EventGarageToolHealth
-                                    )
-                                  }
-                                  className={`w-full sm:w-[138px] px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer focus:outline-none focus:border-[#25d366] transition-colors ${healthMeta.selectClass}`}
-                                  title="Update tool health independently of availability"
-                                >
-                                  {GARAGE_HEALTH_OPTIONS.map((opt) => (
-                                    <option key={opt} value={opt}>
-                                      {opt}
-                                    </option>
-                                  ))}
-                                </select>
+                                {canManageAdmin ? (
+                                  <select
+                                    aria-label={`Tool health for ${tool.name}`}
+                                    value={tool.health}
+                                    onChange={(e) =>
+                                      handleUpdateGarageToolHealth(
+                                        tool.id,
+                                        e.target.value as EventGarageToolHealth
+                                      )
+                                    }
+                                    className={`w-full sm:w-[138px] px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer focus:outline-none focus:border-[#25d366] transition-colors ${healthMeta.selectClass}`}
+                                    title="Update tool health independently of availability"
+                                  >
+                                    {GARAGE_HEALTH_OPTIONS.map((opt) => (
+                                      <option key={opt} value={opt}>
+                                        {opt}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <span
+                                    className={`w-full sm:w-[138px] px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold text-center ${healthMeta.selectClass}`}
+                                  >
+                                    {tool.health}
+                                  </span>
+                                )}
                               </div>
 
-                              {/* Delete Action (Protected by Garage Lock & Admin Role) */}
+                              {/* Delete Action (Admin Only & Protected by Garage Lock) */}
                               <div className="flex justify-end">
-                                {effectiveGarageLocked ? (
+                                {!canManageAdmin || effectiveGarageLocked ? (
                                   <span
                                     className="p-1.5 rounded-lg text-slate-300 cursor-not-allowed"
                                     title={
                                       canManageAdmin
                                         ? 'Locked — unlock Garage in the corner to delete tools'
-                                        : 'Delete protected — Admin only'
+                                        : 'Admin only'
                                     }
                                     aria-label="Delete locked"
                                   >
@@ -6727,8 +8217,14 @@ export const EventManagementAppView: React.FC = () => {
               );
             })()}
 
-            {/* 6. CALENDAR CHANNEL VIEW (Trello-Style Vertical Agenda Calendar) */}
+            {/* 6. CALENDAR CHANNEL VIEW (Trello-Style Vertical Agenda Calendar + Google Calendar Overlay) */}
             {activeChannel === 'calendar' && (() => {
+              const syncedGoogleIds = new Set(
+                (activeEvent?.subEvents || [])
+                  .map((s) => s.googleCalendarEventId)
+                  .filter(Boolean)
+              );
+
               const eventAgendaItems: AgendaTimelineItem[] = [
                 ...(activeEvent?.sessions || []).map((sess) => ({
                   id: sess.id,
@@ -6740,31 +8236,95 @@ export const EventManagementAppView: React.FC = () => {
                   meta: [sess.owner, sess.location].filter(Boolean).join(' · '),
                   canDelete: canManageOps,
                 })),
-                ...(activeEvent?.subEvents || []).map((sub) => ({
-                  id: `sub-${sub.id}`,
-                  date: sub.date,
-                  title: sub.title,
-                  timeLabel: sub.time || sub.startTime,
-                  meta: [sub.venueName, sub.status].filter(Boolean).join(' · '),
-                  notes: sub.notes,
-                  canDelete: false,
-                })),
+                ...(canManageAdmin
+                  ? (activeEvent?.subEvents || []).map((sub) => ({
+                      id: `sub-${sub.id}`,
+                      date: sub.date,
+                      title: sub.title,
+                      timeLabel: sub.time || sub.startTime,
+                      meta: [
+                        sub.venueName,
+                        sub.status,
+                        sub.googleCalendarEventId ? 'Google Calendar' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · '),
+                      notes: sub.notes,
+                      canDelete: false,
+                    }))
+                  : []),
+                ...(gcal.authState.isConnected
+                  ? gcal.googleEvents
+                      .filter((ge) => !syncedGoogleIds.has(ge.id))
+                      .map((ge) => ({
+                        id: `gcal-ext-${ge.id}`,
+                        date: ge.date,
+                        title: ge.summary,
+                        timeLabel: ge.isAllDay ? 'All day' : ge.startTime,
+                        meta: ['Google Calendar', ge.location]
+                          .filter(Boolean)
+                          .join(' · '),
+                        notes: ge.description,
+                        canDelete: false,
+                      }))
+                  : []),
               ];
 
               return (
-                <div className="max-w-2xl mx-auto">
+                <div className="max-w-2xl mx-auto space-y-3">
+                  {/* Kanso Google Calendar Unified Timeline Strip */}
+                  <div className="bg-white rounded-2xl px-4 py-3 border border-slate-200/90 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900">
+                        Google Calendar
+                      </div>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {gcal.authState.isConnected
+                          ? `${gcal.authState.accountEmail || 'Connected'} · Showing ${gcal.googleEvents.length} Google Calendar events alongside bookings`
+                          : 'Sign in with Google to view your personal & work schedule alongside event bookings.'}
+                      </p>
+                    </div>
+                    {!gcal.authState.isConnected ? (
+                      <GoogleCalendarConnectButton
+                        onClick={() => void gcal.connect()}
+                        loading={gcal.isConnecting}
+                        label="Sign in with Google"
+                        compact
+                      />
+                    ) : (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={gcal.isRefreshing}
+                          onClick={() => void gcal.refreshEvents()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                        >
+                          <RefreshCw className={`w-3 h-3 ${gcal.isRefreshing ? 'animate-spin' : ''}`} />
+                          <span>Refresh</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={gcal.disconnect}
+                          className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
+                        >
+                          Disconnect
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
                   <AgendaCalendarTimeline
                     items={eventAgendaItems}
                     canCreate={canManageOps}
                     onTapCreate={(dateKey) => handleOpenSessionForDate(dateKey)}
                     onDeleteItem={(id) => {
-                      if (!id.startsWith('sub-')) {
+                      if (!id.startsWith('sub-') && !id.startsWith('gcal-ext-')) {
                         handleDeleteSession(id);
                       }
                     }}
-                    maxHeightClass="max-h-[calc(100vh-220px)]"
+                    maxHeightClass="max-h-[calc(100vh-280px)]"
                     extraMenuActions={
-                      canManageOps
+                      canManageAdmin
                         ? [
                             {
                               label: 'Open Upcoming Events',
@@ -6779,8 +8339,13 @@ export const EventManagementAppView: React.FC = () => {
               );
             })()}
 
-            {/* 7. UPCOMING EVENTS CHANNEL VIEW (Event Giver, Advance & Balance, Schedule & Move to Project) */}
-            {activeChannel === 'upcoming-events' && (
+            {/* 7. UPCOMING EVENTS CHANNEL VIEW (Owner-Only: Event Giver, Advance & Balance, Schedule & Move to Project) */}
+            {activeChannel === 'upcoming-events' && canManageAdmin && (() => {
+              const unsyncedConfirmedCount = (activeEvent?.subEvents || []).filter(
+                (s) => s.status === 'Confirmed' && !s.googleCalendarEventId
+              ).length;
+
+              return (
               <div className="space-y-3 max-w-2xl mx-auto">
                 <div className="bg-white rounded-2xl p-4 border border-slate-200/90 space-y-3 shadow-2xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -6799,6 +8364,87 @@ export const EventManagementAppView: React.FC = () => {
                     >
                       + New Event
                     </button>
+                  </div>
+
+                  {/* Google Calendar Conflict Detection & Confirmed Sync Strip (Kanso) */}
+                  <div className="pt-3 border-t border-slate-100 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold text-slate-800">
+                          Google Calendar Sync &amp; Conflict Check
+                        </div>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {gcal.authState.isConnected
+                            ? `${gcal.authState.accountEmail || 'Connected'} · ${gcal.googleEvents.length} calendar events checked for date conflicts`
+                            : 'Detect double-bookings automatically and sync confirmed events with reminders.'}
+                        </p>
+                      </div>
+                      {!gcal.authState.isConnected ? (
+                        <GoogleCalendarConnectButton
+                          onClick={() => void gcal.connect()}
+                          loading={gcal.isConnecting}
+                          label="Sign in with Google"
+                          compact
+                        />
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={gcal.isRefreshing}
+                            onClick={() => void gcal.refreshEvents()}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                          >
+                            <RefreshCw className={`w-3 h-3 ${gcal.isRefreshing ? 'animate-spin' : ''}`} />
+                            <span>Refresh</span>
+                          </button>
+                          {unsyncedConfirmedCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={handleRequestBulkSyncConfirmedToGoogle}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#3a4149] hover:bg-black text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Upload className="w-3 h-3" />
+                              <span>Sync Confirmed ({unsyncedConfirmedCount})</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={gcal.disconnect}
+                            className="px-1.5 py-1 text-[11px] font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
+                          >
+                            Disconnect
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {gcal.errorMessage && (
+                      <div className="flex items-start justify-between gap-2 text-[11px] text-rose-700 bg-rose-50/90 border border-rose-200 rounded-xl px-3 py-2">
+                        <span>{gcal.errorMessage}</span>
+                        <button
+                          type="button"
+                          onClick={gcal.clearFeedback}
+                          className="text-rose-500 hover:text-rose-800 shrink-0 cursor-pointer"
+                          aria-label="Dismiss"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    {gcal.statusMessage && !gcal.errorMessage && (
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-800 bg-emerald-50/80 border border-emerald-200/80 rounded-xl px-3 py-1.5">
+                        <span>{gcal.statusMessage}</span>
+                        <button
+                          type="button"
+                          onClick={gcal.clearFeedback}
+                          className="text-emerald-600 hover:text-emerald-900 shrink-0 cursor-pointer"
+                          aria-label="Dismiss"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Owner-Only Booking Payment Summary (Total, Advance Received, Balance to Collect) */}
@@ -6843,6 +8489,13 @@ export const EventManagementAppView: React.FC = () => {
                     const advAmt = Math.max(0, Number(sub.advancePaid) || 0);
                     const balanceAmt = Math.max(0, totalAmt - advAmt);
                     const hasPaymentData = totalAmt > 0 || advAmt > 0;
+                    const dateConflicts = gcal.authState.isConnected
+                      ? findDateConflicts(
+                          gcal.googleEvents,
+                          sub.date,
+                          sub.googleCalendarEventId
+                        )
+                      : [];
 
                     return (
                       <div
@@ -6908,6 +8561,27 @@ export const EventManagementAppView: React.FC = () => {
                         </div>
 
                         <p className="text-xs text-slate-600">{sub.notes}</p>
+
+                        {/* Automatic Google Calendar Double-Booking Conflict Warning */}
+                        {dateConflicts.length > 0 && (
+                          <div className="flex items-start gap-2 rounded-xl bg-amber-50/90 border border-amber-200/90 px-3 py-2 text-[11px] text-amber-900">
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                            <div className="min-w-0">
+                              <span className="font-bold">
+                                Schedule conflict on {sub.date}:
+                              </span>{' '}
+                              <span>
+                                {dateConflicts
+                                  .slice(0, 3)
+                                  .map(
+                                    (c) =>
+                                      `${c.summary} (${c.isAllDay ? 'All day' : c.startTime})`
+                                  )
+                                  .join(' · ')}
+                              </span>
+                            </div>
+                          </div>
+                        )}
 
                         {/* Owner Payment & Balance Strip (Advance Registered vs Balance After Event) */}
                         {canManageAdmin && hasPaymentData && (
@@ -7101,7 +8775,60 @@ export const EventManagementAppView: React.FC = () => {
                           </div>
 
                           {/* Confirmed Event -> Move to Project Action */}
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {gcal.authState.isConnected && (
+                              !sub.googleCalendarEventId ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleRequestSyncSubEventToGoogle(sub)
+                                  }
+                                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                                  title="Add this booking to Google Calendar"
+                                >
+                                  <Upload className="w-3.5 h-3.5" />
+                                  <span>Sync to Calendar</span>
+                                </button>
+                              ) : (
+                                <div className="inline-flex items-center gap-2 text-[11px] text-slate-600">
+                                  <span className="font-semibold text-emerald-700">
+                                    In Google Calendar
+                                  </span>
+                                  <span>·</span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleRequestSyncSubEventToGoogle(sub)
+                                    }
+                                    className="font-semibold hover:text-slate-900 cursor-pointer"
+                                  >
+                                    Update
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleRequestRemoveSubEventFromGoogle(sub)
+                                    }
+                                    className="font-semibold text-slate-400 hover:text-rose-600 inline-flex items-center gap-0.5 cursor-pointer"
+                                    title="Remove from Google Calendar"
+                                  >
+                                    <Unlink className="w-3 h-3" />
+                                  </button>
+                                  {sub.googleCalendarHtmlLink && (
+                                    <a
+                                      href={sub.googleCalendarHtmlLink}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-slate-400 hover:text-slate-900 inline-flex items-center"
+                                      title="Open in Google Calendar"
+                                    >
+                                      <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                  )}
+                                </div>
+                              )
+                            )}
+
                             {!isConfirmed ? (
                               <button
                                 type="button"
@@ -7121,7 +8848,7 @@ export const EventManagementAppView: React.FC = () => {
                                 className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                               >
                                 <FolderKanban className="w-3.5 h-3.5" />
-                                <span>Moved to Project · Open Projects →</span>
+                                <span>Sent to Events · Open Events →</span>
                               </button>
                             ) : (
                               <button
@@ -7132,7 +8859,7 @@ export const EventManagementAppView: React.FC = () => {
                                 className="px-3 py-1.5 rounded-xl bg-[#6366f1] hover:bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer"
                               >
                                 <FolderKanban className="w-3.5 h-3.5" />
-                                <span>Move to Project</span>
+                                <span>Send to Events Tab</span>
                               </button>
                             )}
                           </div>
@@ -7142,7 +8869,8 @@ export const EventManagementAppView: React.FC = () => {
                   })}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* 9. BUDGET CHANNEL VIEW */}
             {activeChannel === 'budget' && (
@@ -7361,9 +9089,12 @@ export const EventManagementAppView: React.FC = () => {
                 ))}
               </div>
             )}
+              </>
+            )}
           </div>
 
           {/* Bottom Frosted Glass Message Composer Bar */}
+          {(activeEvent || teamAccess.isJoinedSharedSession) && (
           <footer className="p-3 glass-header border-t border-white/70 dark:border-white/10 border-b-0 shrink-0">
             <form
               onSubmit={handleSendQuickChatMessage}
@@ -7378,7 +9109,7 @@ export const EventManagementAppView: React.FC = () => {
                     ? 'Type a new task and press Enter to add to Checklist...'
                     : activeChannel === 'tasks' && canManageOps
                     ? 'Type a new action item and press Enter to assign...'
-                    : activeChannel === 'garage' && canManageOps
+                    : activeChannel === 'garage' && canManageAdmin
                     ? 'Type a new tool or equipment name and press Enter to add...'
                     : `Message ${activeChannelMeta.title} channel...`
                 }
@@ -7393,6 +9124,7 @@ export const EventManagementAppView: React.FC = () => {
               </button>
             </form>
           </footer>
+          )}
         </main>
       </div>
 
@@ -7450,7 +9182,7 @@ export const EventManagementAppView: React.FC = () => {
                   <FolderKanban className="w-4 h-4 text-white" />
                 </div>
                 <div>
-                  <div className="text-xs font-bold">Create Event Project</div>
+                  <div className="text-xs font-bold">Create Event</div>
                   <div className="text-[11px] text-slate-500">
                     {stats.activeProjectsCount} active event projects
                   </div>
@@ -7477,25 +9209,27 @@ export const EventManagementAppView: React.FC = () => {
                 </div>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setIsQuickActionOpen(false);
-                  handleSelectChannel('upcoming-events');
-                  setShowAddSubEventModal(true);
-                }}
-                className="p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 flex items-center gap-3 text-left cursor-pointer"
-              >
-                <div className="w-9 h-9 rounded-full bg-[#e86333] flex items-center justify-center">
-                  <CalendarCheck2 className="w-4 h-4 text-white" />
-                </div>
-                <div>
-                  <div className="text-xs font-bold">Add Upcoming Event</div>
-                  <div className="text-[11px] text-slate-500">
-                    {stats.confirmedSubEventsCount} confirmed · register advance &amp; balance
+              {canManageAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuickActionOpen(false);
+                    handleSelectChannel('upcoming-events');
+                    setShowAddSubEventModal(true);
+                  }}
+                  className="p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 flex items-center gap-3 text-left cursor-pointer"
+                >
+                  <div className="w-9 h-9 rounded-full bg-[#e86333] flex items-center justify-center">
+                    <CalendarCheck2 className="w-4 h-4 text-white" />
                   </div>
-                </div>
-              </button>
+                  <div>
+                    <div className="text-xs font-bold">Add Upcoming Event</div>
+                    <div className="text-[11px] text-slate-500">
+                      {stats.confirmedSubEventsCount} confirmed · register advance &amp; balance
+                    </div>
+                  </div>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -7513,7 +9247,7 @@ export const EventManagementAppView: React.FC = () => {
             className="glass-modal rounded-3xl w-full max-w-md p-5 space-y-3 text-slate-900 dark:text-slate-100"
           >
             <h3 className="text-sm font-bold">
-              Create Event Project &amp; Assign Team
+              Create Event &amp; Assign Team
             </h3>
             <input
               type="text"
@@ -7865,6 +9599,30 @@ export const EventManagementAppView: React.FC = () => {
                 </div>
               </div>
 
+              {gcal.authState.isConnected && (() => {
+                const modalConflicts = findDateConflicts(gcal.googleEvents, subDate);
+                if (modalConflicts.length === 0) return null;
+                return (
+                  <div className="flex items-start gap-2 rounded-xl bg-amber-50/90 border border-amber-200 px-3 py-2 text-[11px] text-amber-900">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <span className="font-bold">
+                        Google Calendar busy on {subDate}:
+                      </span>{' '}
+                      <span>
+                        {modalConflicts
+                          .slice(0, 3)
+                          .map(
+                            (c) =>
+                              `${c.summary} (${c.isAllDay ? 'All day' : c.startTime})`
+                          )
+                          .join(' · ')}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
@@ -8164,6 +9922,29 @@ export const EventManagementAppView: React.FC = () => {
         teamMembers={teamMembersList}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
         teamAccess={teamAccess}
+      />
+
+      {/* Explicit Confirmation Modal for Google Calendar Create / Update / Delete */}
+      <GoogleCalendarConfirmModal
+        request={gcal.pendingConfirm}
+        accountEmail={gcal.authState.accountEmail}
+        isSubmitting={gcal.isConfirmSubmitting}
+        errorMessage={gcal.confirmError}
+        onCancel={gcal.cancelConfirm}
+        onConfirm={gcal.executeConfirm}
+      />
+
+      {/* Settings Modal (Account, Team Invites by Gmail + Name-only Workers, Display & Theme) */}
+      <HomeSettingsModal
+        inviteControls={{
+          activeEvent: ownedActiveEvent,
+          canManageAdmin,
+          isCloudAccount,
+          onOpenAuthModal: () => setIsAuthModalOpen(true),
+          teamAccess,
+          onAddWorkerByName: handleAddWorkerByName,
+          onOpenTeamsChannel: () => handleSelectChannel('teams'),
+        }}
       />
     </div>
   );

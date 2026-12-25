@@ -34,23 +34,17 @@ export const app = initializeApp(firebaseConfig);
 function createFirestoreInstance(): Firestore {
   const dbId = firebaseConfig.firestoreDatabaseId;
   try {
-    return dbId
-      ? initializeFirestore(
-          app,
-          {
-            localCache: persistentLocalCache({
-              tabManager: persistentMultipleTabManager(),
-            }),
-          },
-          dbId
-        )
-      : initializeFirestore(app, {
-          localCache: persistentLocalCache({
-            tabManager: persistentMultipleTabManager(),
-          }),
-        });
+    return initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      dbId
+    );
   } catch {
-    return dbId ? getFirestore(app, dbId) : getFirestore(app);
+    return getFirestore(app, dbId);
   }
 }
 

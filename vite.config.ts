@@ -14,10 +14,10 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png'],
         manifest: {
           id: '/',
-          name: 'WeSphere Event Management',
-          short_name: 'WeSphere',
+          name: 'Event Management',
+          short_name: 'Events',
           description:
-            'Offline-ready Event Management & modular productivity super app with real-time cloud sync.',
+            'Manage events, checklists, projects, team roles, venues, bookings, budgets, and schedules with real-time cloud sync.',
           start_url: '/',
           scope: '/',
           display: 'standalone',

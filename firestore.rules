@@ -3,19 +3,19 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // ===============================================================
-    // Assumed Data Model
+    // Assumed Data Model (Event Management App)
     // ===============================================================
     //
     // Collection: /users/{userId}
-    // Collection: /users/{userId}/bookmarks/{mcqId}
     // Collection: /users/{userId}/eventWorkspaces/{eventId}
+    // Collection: /users/{userId}/eventWorkspaces/{eventId}/tasks/{taskId}
+    // Collection: /users/{userId}/eventWorkspaces/{eventId}/guests/{guestId}
+    // Collection: /users/{userId}/eventWorkspaces/{eventId}/chatNotes/{noteId}
+    // Collection: /users/{userId}/eventWorkspaces/{eventId}/activityLogs/{logId}
+    // Collection: /users/{userId}/eventWorkspaces/{eventId}/toolRequests/{requestId}
     // Collection: /users/{userId}/eventWorkspaces/{eventId}/members/{memberUid}
     // Collection: /users/{userId}/joinedEvents/{joinId}
-    // Collection: /users/{userId}/miniApps/{appId}
     // Collection: /eventInvites/{inviteCode}
-    // Collection: /mcqs/{mcqId}
-    // Collection: /mcqs/{mcqId}/comments/{commentId}
-    // Collection: /mcqs/{mcqId}/votes/{userId}
     //
     // ===============================================================
 
@@ -47,11 +47,14 @@ service cloud.firestore {
         request.auth.token.email == email;
     }
 
+    function isCreator() {
+      return isVerifiedEmail('subinspector0507@gmail.com');
+    }
+
     function isAdmin() {
       return isAuthenticated() &&
         (
-          (request.auth.token.email == 'subinspector0507@gmail.com' &&
-            request.auth.token.email_verified == true) ||
+          isCreator() ||
           (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
         );
@@ -64,6 +67,10 @@ service cloud.firestore {
     function isValidOptionalString(data, field, minLen, maxLen) {
       return !(field in data) ||
         (data[field] is string && data[field].size() >= minLen && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
     }
 
     function isValidOptionalList(data, field, maxSize) {
@@ -87,11 +94,6 @@ service cloud.firestore {
     function isWorkspaceManager(ownerId, eventId) {
       return isWorkspaceMember(ownerId, eventId) &&
         getWorkspaceMemberRole(ownerId, eventId) == 'manager';
-    }
-
-    function isWorkspaceEmployee(ownerId, eventId) {
-      return isWorkspaceMember(ownerId, eventId) &&
-        getWorkspaceMemberRole(ownerId, eventId) == 'employee';
     }
 
     function isValidUserProfile(data, userId) {
@@ -123,7 +125,8 @@ service cloud.firestore {
           'organizer', 'totalCapacity', 'totalBudgetLimit',
           'sessions', 'guests', 'budgetItems', 'tasks', 'assignedTasks',
           'projects', 'teamMembers', 'teamCategories', 'garageTools',
-          'venues', 'subEvents', 'chatNotes', 'activityLogs', 'createdAt', 'updatedAt'
+          'venues', 'subEvents', 'chatNotes', 'activityLogs',
+          'subcollectionsMigrated', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasAll(['id', 'ownerId', 'title', 'status']) &&
         data.id is string && data.id == eventId &&
@@ -153,8 +156,102 @@ service cloud.firestore {
         isValidOptionalList(data, 'subEvents', 200) &&
         isValidOptionalList(data, 'chatNotes', 500) &&
         isValidOptionalList(data, 'activityLogs', 200) &&
+        isValidOptionalBool(data, 'subcollectionsMigrated') &&
         isValidOptionalString(data, 'createdAt', 0, 60) &&
         isValidOptionalString(data, 'updatedAt', 0, 60);
+    }
+
+    function isValidEventTask(data, taskId) {
+      return isValidId(taskId) &&
+        data.keys().hasOnly([
+          'id', 'title', 'assignee', 'assigneeRole', 'projectId', 'projectName',
+          'dueTime', 'deadlineAt', 'completed', 'category', 'updatedAt'
+        ]) &&
+        data.keys().hasAll(['id', 'title', 'completed']) &&
+        data.id is string && data.id == taskId &&
+        isValidString(data.title, 1, 300) &&
+        data.completed is bool &&
+        isValidOptionalString(data, 'assignee', 0, 120) &&
+        isValidOptionalString(data, 'assigneeRole', 0, 80) &&
+        isValidOptionalString(data, 'projectId', 0, 128) &&
+        isValidOptionalString(data, 'projectName', 0, 200) &&
+        isValidOptionalString(data, 'dueTime', 0, 80) &&
+        isValidOptionalString(data, 'deadlineAt', 0, 60) &&
+        isValidOptionalString(data, 'category', 0, 80) &&
+        isValidOptionalString(data, 'updatedAt', 0, 60);
+    }
+
+    function isValidEventGuest(data, guestId) {
+      return isValidId(guestId) &&
+        data.keys().hasOnly([
+          'id', 'name', 'phone', 'email', 'group', 'rsvpStatus',
+          'guestsCount', 'checkedIn', 'checkedInAt', 'ticketCode', 'updatedAt'
+        ]) &&
+        data.keys().hasAll(['id', 'name']) &&
+        data.id is string && data.id == guestId &&
+        isValidString(data.name, 1, 160) &&
+        isValidOptionalString(data, 'phone', 0, 60) &&
+        isValidOptionalString(data, 'email', 0, 200) &&
+        isValidOptionalString(data, 'group', 0, 80) &&
+        (!('rsvpStatus' in data) || data.rsvpStatus in ['Confirmed', 'Pending', 'Declined']) &&
+        isBoundedNumber(data, 'guestsCount', 0, 10000) &&
+        isValidOptionalBool(data, 'checkedIn') &&
+        isValidOptionalString(data, 'checkedInAt', 0, 60) &&
+        isValidOptionalString(data, 'ticketCode', 0, 64) &&
+        isValidOptionalString(data, 'updatedAt', 0, 60);
+    }
+
+    function isValidEventChatNote(data, noteId) {
+      return isValidId(noteId) &&
+        data.keys().hasOnly(['id', 'channel', 'text', 'timestamp', 'updatedAt']) &&
+        data.keys().hasAll(['id', 'channel', 'text', 'timestamp']) &&
+        data.id is string && data.id == noteId &&
+        isValidString(data.channel, 1, 60) &&
+        isValidString(data.text, 0, 2000) &&
+        isValidString(data.timestamp, 1, 60) &&
+        isValidOptionalString(data, 'updatedAt', 0, 60);
+    }
+
+    function isValidEventActivityLog(data, logId) {
+      return isValidId(logId) &&
+        data.keys().hasOnly([
+          'id', 'timestamp', 'actorRole', 'actorName', 'channel', 'action', 'title', 'detail'
+        ]) &&
+        data.keys().hasAll(['id', 'timestamp', 'actorRole', 'actorName', 'channel', 'action', 'title']) &&
+        data.id is string && data.id == logId &&
+        isValidString(data.timestamp, 1, 60) &&
+        data.actorRole in ['admin', 'manager'] &&
+        isValidString(data.actorName, 1, 120) &&
+        isValidString(data.channel, 1, 60) &&
+        data.action in ['assigned', 'completed', 'reopened', 'created', 'updated', 'status', 'deleted'] &&
+        isValidString(data.title, 1, 200) &&
+        isValidOptionalString(data, 'detail', 0, 400);
+    }
+
+    function isValidEventToolRequest(data, requestId) {
+      return isValidId(requestId) &&
+        data.keys().hasOnly([
+          'id', 'projectId', 'projectName', 'requestedByUid', 'requestedByName',
+          'status', 'items', 'note', 'createdAt', 'updatedAt',
+          'decidedAt', 'decidedBy', 'returnedAt'
+        ]) &&
+        data.keys().hasAll([
+          'id', 'projectId', 'projectName', 'requestedByUid',
+          'requestedByName', 'status', 'items', 'createdAt'
+        ]) &&
+        data.id is string && data.id == requestId &&
+        isValidString(data.projectId, 1, 128) &&
+        isValidString(data.projectName, 1, 200) &&
+        isValidString(data.requestedByUid, 1, 128) &&
+        isValidString(data.requestedByName, 1, 120) &&
+        data.status in ['pending', 'approved', 'rejected', 'returned'] &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 100 &&
+        isValidOptionalString(data, 'note', 0, 500) &&
+        isValidString(data.createdAt, 1, 60) &&
+        isValidOptionalString(data, 'updatedAt', 0, 60) &&
+        isValidOptionalString(data, 'decidedAt', 0, 60) &&
+        isValidOptionalString(data, 'decidedBy', 0, 120) &&
+        isValidOptionalString(data, 'returnedAt', 0, 60);
     }
 
     function isValidWorkspaceMember(data, ownerId, eventId, memberUid) {
@@ -165,7 +262,7 @@ service cloud.firestore {
         data.uid == memberUid &&
         data.ownerId == ownerId &&
         data.eventId == eventId &&
-        data.role in ['manager', 'employee'] &&
+        data.role == 'manager' &&
         isValidString(data.name, 1, 120) &&
         isValidOptionalString(data, 'email', 0, 200) &&
         isValidOptionalString(data, 'inviteCode', 1, 32) &&
@@ -179,6 +276,7 @@ service cloud.firestore {
         get(/databases/$(database)/documents/eventInvites/$(data.inviteCode)).data.active == true &&
         get(/databases/$(database)/documents/eventInvites/$(data.inviteCode)).data.ownerId == ownerId &&
         get(/databases/$(database)/documents/eventInvites/$(data.inviteCode)).data.eventId == eventId &&
+        get(/databases/$(database)/documents/eventInvites/$(data.inviteCode)).data.role == 'manager' &&
         get(/databases/$(database)/documents/eventInvites/$(data.inviteCode)).data.role == data.role &&
         (
           !('invitedEmail' in get(/databases/$(database)/documents/eventInvites/$(data.inviteCode)).data) ||
@@ -199,7 +297,7 @@ service cloud.firestore {
         isValidId(data.ownerId) &&
         isValidId(data.eventId) &&
         isValidString(data.eventTitle, 1, 200) &&
-        data.role in ['manager', 'employee'] &&
+        data.role == 'manager' &&
         isValidString(data.memberName, 1, 120) &&
         isValidOptionalString(data, 'invitedEmail', 0, 200) &&
         data.active is bool &&
@@ -218,62 +316,14 @@ service cloud.firestore {
         isValidId(data.ownerId) &&
         isValidId(data.eventId) &&
         isValidString(data.eventTitle, 1, 200) &&
-        data.role in ['manager', 'employee'] &&
+        data.role == 'manager' &&
         isValidString(data.memberName, 1, 120) &&
         isValidOptionalString(data, 'inviteCode', 0, 32) &&
         isValidOptionalString(data, 'joinedAt', 0, 60);
     }
 
-    function isValidMiniAppSyncDoc(data, userId, appId) {
-      return appId in ['calendar', 'notes', 'docs'] &&
-        data.keys().hasOnly([
-          'appId', 'ownerId', 'events', 'notes', 'folders', 'docs', 'updatedAt'
-        ]) &&
-        data.keys().hasAll(['appId', 'ownerId']) &&
-        data.appId is string && data.appId == appId &&
-        data.ownerId is string && data.ownerId == userId &&
-        isValidOptionalList(data, 'events', 500) &&
-        isValidOptionalList(data, 'notes', 500) &&
-        isValidOptionalList(data, 'folders', 50) &&
-        isValidOptionalList(data, 'docs', 300) &&
-        isValidOptionalString(data, 'updatedAt', 0, 60);
-    }
-
-    function isValidMCQ(data) {
-      return data.keys().hasAll([
-          'authorId', 'stream', 'examTarget', 'subTopic',
-          'difficulty', 'questionText', 'options', 'correctOptionId', 'explanation'
-        ]) &&
-        isValidString(data.authorId, 1, 128) &&
-        data.stream in ['tech', 'govt', 'medical', 'engineering', 'business'] &&
-        isValidString(data.examTarget, 1, 120) &&
-        isValidString(data.subTopic, 1, 120) &&
-        data.difficulty in ['Foundation', 'Intermediate', 'Rank-Decider'] &&
-        isValidString(data.questionText, 1, 5000) &&
-        data.options is list && data.options.size() >= 2 && data.options.size() <= 6 &&
-        isValidString(data.correctOptionId, 1, 128) &&
-        data.explanation is map;
-    }
-
-    function isValidComment(data, mcqId) {
-      return data.keys().hasAll(['authorId', 'text']) &&
-        isValidString(data.authorId, 1, 128) &&
-        isValidString(data.text, 1, 3000) &&
-        (!('mcqId' in data) || data.mcqId == mcqId);
-    }
-
-    function isValidVote(data, mcqId, userId) {
-      return data.keys().hasOnly(['userId', 'mcqId', 'optionId', 'isCorrect', 'createdAt']) &&
-        data.keys().hasAll(['userId', 'mcqId', 'optionId']) &&
-        data.userId == userId &&
-        data.mcqId == mcqId &&
-        isValidString(data.optionId, 1, 128) &&
-        (!('isCorrect' in data) || data.isCorrect is bool) &&
-        isValidOptionalString(data, 'createdAt', 0, 60);
-    }
-
     // ===============================================================
-    // Rules: Users, Bookmarks, Event Workspaces, Members & Mini-Apps
+    // Rules: Users, Event Workspaces, Subcollections & Members
     // ===============================================================
 
     match /users/{userId} {
@@ -290,16 +340,6 @@ service cloud.firestore {
         isAdmin();
       allow delete: if isAdmin();
 
-      match /bookmarks/{mcqId} {
-        allow read: if isOwner(userId) || isAdmin();
-        allow create, update: if isOwner(userId) &&
-          isValidId(mcqId) &&
-          request.resource.data.keys().hasOnly(['mcqId', 'savedAt']) &&
-          request.resource.data.mcqId == mcqId &&
-          isValidOptionalString(request.resource.data, 'savedAt', 0, 60);
-        allow delete: if isOwner(userId) || isAdmin();
-      }
-
       match /joinedEvents/{joinId} {
         allow get: if isValidId(joinId) && (isOwner(userId) || isAdmin());
         allow list: if isOwner(userId) || isAdmin();
@@ -314,7 +354,7 @@ service cloud.firestore {
 
       match /eventWorkspaces/{eventId} {
         allow get: if isValidId(eventId) &&
-          (isOwner(userId) || isAdmin() || isWorkspaceMember(userId, eventId));
+          (isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId));
         allow list: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId) &&
           isValidId(eventId) &&
@@ -328,15 +368,106 @@ service cloud.firestore {
             isAdmin() ||
             (isWorkspaceManager(userId, eventId) &&
               request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'tasks', 'assignedTasks', 'projects', 'garageTools',
-                'sessions', 'subEvents', 'chatNotes', 'teamMembers', 'activityLogs', 'updatedAt'
-              ])) ||
-            (isWorkspaceEmployee(userId, eventId) &&
-              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'tasks', 'garageTools', 'teamMembers', 'chatNotes', 'activityLogs', 'updatedAt'
+                'tasks', 'assignedTasks', 'projects',
+                'sessions', 'chatNotes', 'teamMembers', 'activityLogs', 'updatedAt'
               ]))
           );
         allow delete: if isValidId(eventId) && (isOwner(userId) || isAdmin());
+
+        // Checklist Tasks Subcollection (Owner/Admin/Manager)
+        match /tasks/{taskId} {
+          allow get: if isValidId(eventId) && isValidId(taskId) &&
+            (isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId));
+          allow list: if isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId);
+          allow create: if isValidId(eventId) &&
+            isValidEventTask(request.resource.data, taskId) &&
+            (isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId));
+          allow update: if isValidId(eventId) &&
+            isValidEventTask(request.resource.data, taskId) &&
+            request.resource.data.id == resource.data.id &&
+            (isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId));
+          allow delete: if isValidId(eventId) && isValidId(taskId) &&
+            (isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId));
+        }
+
+        // Guests Subcollection (Owner/Admin only — contains PII)
+        match /guests/{guestId} {
+          allow get: if isValidId(eventId) && isValidId(guestId) &&
+            (isOwner(userId) || isAdmin());
+          allow list: if isOwner(userId) || isAdmin();
+          allow create: if isValidId(eventId) &&
+            isValidEventGuest(request.resource.data, guestId) &&
+            (isOwner(userId) || isAdmin());
+          allow update: if isValidId(eventId) &&
+            isValidEventGuest(request.resource.data, guestId) &&
+            request.resource.data.id == resource.data.id &&
+            (isOwner(userId) || isAdmin());
+          allow delete: if isValidId(eventId) && isValidId(guestId) &&
+            (isOwner(userId) || isAdmin());
+        }
+
+        // Channel Chat Notes Subcollection (Owner/Admin/Manager)
+        match /chatNotes/{noteId} {
+          allow get: if isValidId(eventId) && isValidId(noteId) &&
+            (isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId));
+          allow list: if isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId);
+          allow create: if isValidId(eventId) &&
+            isValidEventChatNote(request.resource.data, noteId) &&
+            (isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId));
+          allow update: if isValidId(eventId) &&
+            isValidEventChatNote(request.resource.data, noteId) &&
+            request.resource.data.id == resource.data.id &&
+            (isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId));
+          allow delete: if isValidId(eventId) && isValidId(noteId) &&
+            (isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId));
+        }
+
+        // Activity Logs Subcollection (Append-only for Managers; full control for Owner/Admin)
+        match /activityLogs/{logId} {
+          allow get: if isValidId(eventId) && isValidId(logId) &&
+            (isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId));
+          allow list: if isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId);
+          allow create: if isValidId(eventId) &&
+            isValidEventActivityLog(request.resource.data, logId) &&
+            (isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId));
+          allow update: if isValidId(eventId) &&
+            isValidEventActivityLog(request.resource.data, logId) &&
+            request.resource.data.id == resource.data.id &&
+            (isOwner(userId) || isAdmin());
+          allow delete: if isValidId(eventId) && isValidId(logId) &&
+            (isOwner(userId) || isAdmin());
+        }
+
+        // Garage Tool Requests Subcollection
+        // Managers can create/cancel their own pending requests ONLY.
+        // Only Owner/Admin can approve, reject, or mark tools returned.
+        match /toolRequests/{requestId} {
+          allow get: if isValidId(eventId) && isValidId(requestId) &&
+            (isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId));
+          allow list: if isOwner(userId) || isAdmin() || isWorkspaceManager(userId, eventId);
+          allow create: if isValidId(eventId) &&
+            isValidEventToolRequest(request.resource.data, requestId) &&
+            (
+              isOwner(userId) ||
+              isAdmin() ||
+              (isWorkspaceManager(userId, eventId) &&
+                request.resource.data.status == 'pending' &&
+                request.resource.data.requestedByUid == request.auth.uid)
+            );
+          allow update: if isValidId(eventId) &&
+            isValidEventToolRequest(request.resource.data, requestId) &&
+            request.resource.data.id == resource.data.id &&
+            request.resource.data.requestedByUid == resource.data.requestedByUid &&
+            (isOwner(userId) || isAdmin());
+          allow delete: if isValidId(eventId) && isValidId(requestId) &&
+            (
+              isOwner(userId) ||
+              isAdmin() ||
+              (isWorkspaceManager(userId, eventId) &&
+                resource.data.status == 'pending' &&
+                resource.data.requestedByUid == request.auth.uid)
+            );
+        }
 
         match /members/{memberUid} {
           allow get: if isValidId(eventId) && isValidId(memberUid) &&
@@ -358,18 +489,6 @@ service cloud.firestore {
           allow delete: if isValidId(eventId) && isValidId(memberUid) &&
             (isOwner(userId) || isAdmin() || isOwner(memberUid));
         }
-      }
-
-      match /miniApps/{appId} {
-        allow read: if isOwner(userId) || isAdmin();
-        allow create: if isOwner(userId) &&
-          isValidMiniAppSyncDoc(request.resource.data, userId, appId);
-        allow update: if (isOwner(userId) &&
-            isValidMiniAppSyncDoc(request.resource.data, userId, appId) &&
-            request.resource.data.ownerId == resource.data.ownerId &&
-            request.resource.data.appId == resource.data.appId) ||
-          isAdmin();
-        allow delete: if isOwner(userId) || isAdmin();
       }
     }
 
@@ -413,54 +532,6 @@ service cloud.firestore {
       allow delete: if isAuthenticated() &&
         isValidId(inviteCode) &&
         (resource.data.ownerId == request.auth.uid || isAdmin());
-    }
-
-    // ===============================================================
-    // Rules: Collaborative MCQ Repository
-    // ===============================================================
-
-    match /mcqs/{mcqId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() &&
-        request.resource.data.authorId == request.auth.uid &&
-        isValidMCQ(request.resource.data);
-      allow update: if isAdmin() ||
-        (isAuthenticated() &&
-          resource.data.authorId == request.auth.uid &&
-          request.resource.data.authorId == resource.data.authorId &&
-          isValidMCQ(request.resource.data)) ||
-        (isAuthenticated() &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stats', 'options']) &&
-          request.resource.data.options is list &&
-          request.resource.data.options.size() == resource.data.options.size() &&
-          request.resource.data.stats is map);
-      allow delete: if isAdmin() ||
-        (isAuthenticated() && resource.data.authorId == request.auth.uid);
-
-      match /comments/{commentId} {
-        allow read: if isAuthenticated();
-        allow create: if isAuthenticated() &&
-          request.resource.data.authorId == request.auth.uid &&
-          isValidComment(request.resource.data, mcqId);
-        allow update: if isAdmin() ||
-          (isAuthenticated() &&
-            resource.data.authorId == request.auth.uid &&
-            request.resource.data.authorId == resource.data.authorId &&
-            isValidComment(request.resource.data, mcqId));
-        allow delete: if isAdmin() ||
-          (isAuthenticated() && resource.data.authorId == request.auth.uid);
-      }
-
-      match /votes/{userId} {
-        allow read: if isOwner(userId) || isAdmin();
-        allow create: if isOwner(userId) &&
-          isValidVote(request.resource.data, mcqId, userId);
-        allow update: if isOwner(userId) &&
-          isValidVote(request.resource.data, mcqId, userId) &&
-          request.resource.data.userId == resource.data.userId &&
-          request.resource.data.mcqId == resource.data.mcqId;
-        allow delete: if isOwner(userId) || isAdmin();
-      }
     }
   }
 }

@@ -48,24 +48,19 @@ interface EventAccessModalProps {
 
 const ROLE_DESCRIPTION: Record<EventAccessRole, string> = {
   admin:
-    'Full access to Budget, Venues, Team Invites, Delete Locks, and all channels.',
+    'Full access to Upcoming Bookings, Budget, Venues, Manager Invites, Delete Locks, and all channels.',
   manager:
-    'Manages Tasks, Projects, Garage, Schedule, and Guests. Budget and Locks stay protected.',
-  employee:
-    'Focused My Work view: personal tasks, checklist check-off, and garage status.',
+    'Manages Tasks, Projects, Teams, Garage, and Schedule. Upcoming Bookings, Budget, and Locks stay Admin-only.',
 };
 
-const inferInvitedRole = (member: EventTeamMemberItem): InvitedRole => {
+const isManagerRosterMember = (member: EventTeamMemberItem): boolean => {
   const combined = `${member.category} ${member.role}`.toLowerCase();
-  if (
+  return (
     combined.includes('manager') ||
     combined.includes('director') ||
     combined.includes('lead') ||
     combined.includes('coordinator')
-  ) {
-    return 'manager';
-  }
-  return 'employee';
+  );
 };
 
 export const EventAccessModal: React.FC<EventAccessModalProps> = ({
@@ -91,7 +86,6 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
 
   // Optional custom invite (collapsible so main view stays Kanso & effortless)
   const [showCustomInvite, setShowCustomInvite] = useState(false);
-  const [inviteRole, setInviteRole] = useState<InvitedRole>('employee');
   const [inviteName, setInviteName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [showAllLinks, setShowAllLinks] = useState(false);
@@ -150,7 +144,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
     [teamAccess.ownedInvites, activeEvent]
   );
 
-  // Find active reusable open link (no email lock) for Manager & Employee
+  // Find active reusable open link (no email lock) for Manager
   const activeManagerLink = useMemo(
     () =>
       eventInvites.find(
@@ -159,12 +153,9 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
     [eventInvites]
   );
 
-  const activeEmployeeLink = useMemo(
-    () =>
-      eventInvites.find(
-        (inv) => inv.active && inv.role === 'employee' && !inv.invitedEmail
-      ) || null,
-    [eventInvites]
+  const managerRosterMembers = useMemo(
+    () => teamMembers.filter(isManagerRosterMember),
+    [teamMembers]
   );
 
   if (!isOpen) return null;
@@ -178,9 +169,8 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
     memberName?: string;
   }) => {
     const eventTitle = activeEvent?.title || 'our event';
-    const roleLabel = inv.role === 'manager' ? 'Manager' : 'Employee';
     const url = buildShareUrl(inv.code);
-    return `You're invited to join "${eventTitle}" as ${roleLabel}.\nOpen link: ${url}\nJoin code: ${inv.code}`;
+    return `You're invited to join "${eventTitle}" as Manager.\nOpen link: ${url}\nJoin code: ${inv.code}`;
   };
 
   const flashCopied = (key: string, notice?: string) => {
@@ -244,15 +234,14 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
     );
   };
 
-  // 1-Tap Instant Role Invite (creates if needed & immediately copies/shares)
+  // 1-Tap Instant Manager Invite (creates if needed & immediately copies/shares)
   const handleQuickRoleAction = async (
-    role: InvitedRole,
     mode: 'share' | 'link' | 'code'
   ) => {
     if (!activeEvent) return;
     setInviteError(null);
-    const existing = role === 'manager' ? activeManagerLink : activeEmployeeLink;
-    const actionKey = `quick-${role}-${mode}`;
+    const existing = activeManagerLink;
+    const actionKey = `quick-manager-${mode}`;
 
     if (existing) {
       if (mode === 'share') {
@@ -261,7 +250,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
         await copyText(
           buildShareUrl(existing.code),
           actionKey,
-          `${role === 'manager' ? 'Manager' : 'Employee'} link copied`
+          'Manager link copied'
         );
       } else {
         await copyText(
@@ -274,11 +263,11 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
     }
 
     // Create instantly with zero typing, then immediately copy/share
-    setBusyKey(`create-${role}`);
+    setBusyKey('create-manager');
     const res = await teamAccess.createInvite({
       event: activeEvent,
-      role,
-      memberName: role === 'manager' ? 'Any Manager' : 'Any Employee',
+      role: 'manager',
+      memberName: 'Any Manager',
     });
     setBusyKey(null);
     if (!res.success || !res.invite) {
@@ -291,22 +280,22 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
       await copyText(
         buildShareUrl(res.invite.code),
         actionKey,
-        `${role === 'manager' ? 'Manager' : 'Employee'} link ready & copied (${res.invite.code})`
+        `Manager link ready & copied (${res.invite.code})`
       );
     }
   };
 
-  // 1-Tap Invite directly for an existing Team Member row
+  // 1-Tap Invite directly for an existing Manager row
   const handleQuickRosterInvite = async (member: EventTeamMemberItem) => {
     if (!activeEvent) return;
     setInviteError(null);
     const key = `roster-${member.id}`;
-    const role = inferInvitedRole(member);
 
     // Reuse an existing active invite for this member if one already exists
     const existing = eventInvites.find(
       (inv) =>
         inv.active &&
+        inv.role === 'manager' &&
         inv.memberName.toLowerCase() === member.name.trim().toLowerCase()
     );
     if (existing) {
@@ -317,7 +306,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
     setBusyKey(key);
     const res = await teamAccess.createInvite({
       event: activeEvent,
-      role,
+      role: 'manager',
       memberName: member.name,
     });
     setBusyKey(null);
@@ -328,7 +317,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
     await shareOrCopyInvite(res.invite, key);
   };
 
-  // Optional custom invite by name or pre-approved email
+  // Optional custom invite by name or pre-approved email (Manager only)
   const handleCustomInviteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeEvent) return;
@@ -336,7 +325,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
     setBusyKey('custom-create');
     const res = await teamAccess.createInvite({
       event: activeEvent,
-      role: inviteRole,
+      role: 'manager',
       memberName: inviteName.trim(),
       invitedEmail: inviteEmail.trim(),
     });
@@ -411,15 +400,8 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
       teamAccess.updateDeviceRole(nextRole, currentName);
       return;
     }
-    const matchingMember = teamMembers.find((m) =>
-      nextRole === 'manager'
-        ? inferInvitedRole(m) === 'manager'
-        : inferInvitedRole(m) === 'employee'
-    );
-    teamAccess.updateDeviceRole(
-      nextRole,
-      matchingMember?.name || teamMembers[0]?.name || ''
-    );
+    const matchingMember = managerRosterMembers[0] || teamMembers[0];
+    teamAccess.updateDeviceRole(nextRole, matchingMember?.name || '');
   };
 
   const handleVerifyAdminPin = (e: React.FormEvent) => {
@@ -448,27 +430,23 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
     window.setTimeout(() => setPinSavedNotice(false), 1800);
   };
 
-  const renderRoleQuickCard = (
-    role: InvitedRole,
-    existing: EventInviteRecord | null
-  ) => {
-    const isManager = role === 'manager';
-    const isBusy = busyKey === `create-${role}`;
-    const shareCopied = copiedKey === `quick-${role}-share`;
-    const linkCopied = copiedKey === `quick-${role}-link`;
-    const codeCopied = copiedKey === `quick-${role}-code`;
+  const renderManagerQuickCard = (existing: EventInviteRecord | null) => {
+    const isBusy = busyKey === 'create-manager';
+    const shareCopied = copiedKey === 'quick-manager-share';
+    const linkCopied = copiedKey === 'quick-manager-link';
+    const codeCopied = copiedKey === 'quick-manager-code';
 
     return (
       <div className="flex flex-col justify-between rounded-2xl glass-inset p-4">
         <div>
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              {isManager ? 'Manager' : 'Employee'}
+              Manager Access
             </span>
             {existing && (
               <button
                 type="button"
-                onClick={() => handleQuickRoleAction(role, 'code')}
+                onClick={() => handleQuickRoleAction('code')}
                 title="Copy code"
                 className="font-mono text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-[#0088cc] dark:hover:text-sky-400 tabular-nums cursor-pointer"
               >
@@ -477,9 +455,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
             )}
           </div>
           <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            {isManager
-              ? 'Tasks, projects, schedule, garage & guests'
-              : 'My tasks, checklist check-off & tool status'}
+            Tasks, projects, teams, garage &amp; schedule · Budget &amp; Bookings stay Admin-only
           </p>
         </div>
 
@@ -488,7 +464,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
             <>
               <button
                 type="button"
-                onClick={() => handleQuickRoleAction(role, 'share')}
+                onClick={() => handleQuickRoleAction('share')}
                 className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0088cc] hover:bg-[#0077b6] px-3 py-2 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
               >
                 {shareCopied ? (
@@ -500,7 +476,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => handleQuickRoleAction(role, 'link')}
+                onClick={() => handleQuickRoleAction('link')}
                 title="Copy direct invite link"
                 className="inline-flex items-center justify-center gap-1 rounded-xl glass-inset hover:bg-white/75 dark:hover:bg-white/12 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
               >
@@ -516,15 +492,11 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
             <button
               type="button"
               disabled={isBusy}
-              onClick={() => handleQuickRoleAction(role, 'share')}
+              onClick={() => handleQuickRoleAction('share')}
               className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white hover:bg-slate-800 dark:hover:bg-slate-200 px-3 py-2.5 text-xs font-semibold text-white dark:text-slate-900 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
             >
               <Share2 className="h-3.5 w-3.5" />
-              <span>
-                {isBusy
-                  ? 'Creating...'
-                  : `Invite ${isManager ? 'Manager' : 'Employee'}`}
-              </span>
+              <span>{isBusy ? 'Creating...' : 'Invite Manager'}</span>
             </button>
           )}
         </div>
@@ -631,7 +603,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
                     Sign in to share invite links
                   </h3>
                   <p className="mx-auto mt-1 max-w-xs text-xs text-slate-500">
-                    Sign in once so your Managers and Employees can join live from their phones.
+                    Sign in once so your Managers can join live from their phones.
                   </p>
                   <button
                     type="button"
@@ -661,37 +633,35 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
                     </div>
                   )}
 
-                  {/* 1. One-Tap Instant Links (Zero Form Required) */}
+                  {/* 1. One-Tap Instant Manager Link (Zero Form Required) */}
                   <section className="space-y-2.5">
                     <div className="flex items-baseline justify-between">
                       <h3 className="text-sm font-semibold text-slate-900">
-                        Quick Invite Links
+                        Quick Manager Invite
                       </h3>
                       <span className="text-xs text-slate-400">
                         1 tap to share
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {renderRoleQuickCard('manager', activeManagerLink)}
-                      {renderRoleQuickCard('employee', activeEmployeeLink)}
+                    <div className="grid grid-cols-1 gap-3">
+                      {renderManagerQuickCard(activeManagerLink)}
                     </div>
                   </section>
 
-                  {/* 2. One-Tap Invite Existing Team Members */}
-                  {teamMembers.length > 0 && (
+                  {/* 2. One-Tap Invite Existing Managers */}
+                  {managerRosterMembers.length > 0 && (
                     <section className="space-y-2">
                       <div className="flex items-baseline justify-between">
                         <h3 className="text-sm font-semibold text-slate-900">
-                          Your Team Roster
+                          Your Managers
                         </h3>
                         <span className="text-xs text-slate-400">
                           Tap to send personal link
                         </span>
                       </div>
                       <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white overflow-hidden">
-                        {teamMembers.slice(0, 6).map((member) => {
-                          const inferredRole = inferInvitedRole(member);
+                        {managerRosterMembers.slice(0, 6).map((member) => {
                           const key = `roster-${member.id}`;
                           const isBusy = busyKey === key;
                           const isCopied = copiedKey === key;
@@ -705,10 +675,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
                                   {member.name}
                                 </div>
                                 <div className="truncate text-[11px] text-slate-500">
-                                  {member.role} ·{' '}
-                                  <span className="capitalize">
-                                    {inferredRole}
-                                  </span>
+                                  {member.role} · Manager
                                 </div>
                               </div>
                               <button
@@ -724,7 +691,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
                                 {isCopied ? (
                                   <Check className="h-3.5 w-3.5" />
                                 ) : (
-                                  <Send className="h-3 w-3" />
+                                  <Send className="h-3.5 w-3.5" />
                                 )}
                                 <span>
                                   {isBusy
@@ -741,7 +708,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
                     </section>
                   )}
 
-                  {/* 3. Optional: Invite a Specific Person by Email or Name (Collapsed by default) */}
+                  {/* 3. Optional: Invite a Specific Manager by Email or Name (Collapsed by default) */}
                   <section className="rounded-2xl border border-slate-200 bg-slate-50/50 overflow-hidden">
                     <button
                       type="button"
@@ -750,7 +717,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
                     >
                       <span className="flex items-center gap-2">
                         <MailCheck className="h-4 w-4 text-slate-500" />
-                        <span>Invite by email or custom name</span>
+                        <span>Invite Manager by email or name</span>
                       </span>
                       {showCustomInvite ? (
                         <ChevronUp className="h-4 w-4 text-slate-400" />
@@ -764,25 +731,6 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
                         onSubmit={handleCustomInviteSubmit}
                         className="border-t border-slate-200/80 bg-white p-4 space-y-3"
                       >
-                        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
-                          {(['manager', 'employee'] as InvitedRole[]).map(
-                            (r) => (
-                              <button
-                                key={r}
-                                type="button"
-                                onClick={() => setInviteRole(r)}
-                                className={`rounded-lg py-1.5 text-xs font-semibold capitalize transition-colors cursor-pointer ${
-                                  inviteRole === r
-                                    ? 'bg-white text-slate-900 shadow-2xs'
-                                    : 'text-slate-600 hover:text-slate-900'
-                                }`}
-                              >
-                                {r}
-                              </button>
-                            )
-                          )}
-                        </div>
-
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <input
                             type="email"
@@ -795,7 +743,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
                             type="text"
                             value={inviteName}
                             onChange={(e) => setInviteName(e.target.value)}
-                            placeholder="Name (optional)"
+                            placeholder="Manager name (optional)"
                             className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#0088cc]"
                           />
                         </div>
@@ -809,7 +757,7 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
                           <span>
                             {busyKey === 'custom-create'
                               ? 'Creating...'
-                              : 'Create & Copy Invite'}
+                              : 'Create & Copy Manager Invite'}
                           </span>
                         </button>
                       </form>
@@ -1170,12 +1118,12 @@ export const EventAccessModal: React.FC<EventAccessModalProps> = ({
                     This Device Role
                   </h3>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    Switch mode before handing this device to a Manager or Employee.
+                    Switch mode before handing this device to a Manager.
                   </p>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
-                  {(['admin', 'manager', 'employee'] as EventAccessRole[]).map(
+                <div className="grid grid-cols-2 gap-2">
+                  {(['admin', 'manager'] as EventAccessRole[]).map(
                     (roleOpt) => {
                       const isActive = teamAccess.deviceRole === roleOpt;
                       const needsPin =

@@ -15,7 +15,9 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type {
+  ChatNoteEntry,
   EventActivityLogEntry,
+  EventTaskItem,
   ManagedEventItem,
 } from '../components/EventManagementAppView';
 import {
@@ -24,9 +26,20 @@ import {
   rebaseRemoteEventWithLocalDirtyFields,
   stripUndefinedDeep,
 } from '../utils/eventSyncMerge';
+import { getScopedStorageKey } from '../utils/accountCacheScope';
+import {
+  emptySubcollectionState,
+  MANAGER_SUBCOLLECTION_KEYS,
+  mergeSubcollectionWithLegacy,
+  SUBCOLLECTION_KEY_SET,
+  subscribeEventSubcollections,
+  syncSubcollectionDiff,
+  type SubcollectionKey,
+  type SubcollectionSnapshotState,
+} from '../utils/eventSubcollections';
 
-export type EventAccessRole = 'admin' | 'manager' | 'employee';
-export type InvitedRole = 'manager' | 'employee';
+export type EventAccessRole = 'admin' | 'manager';
+export type InvitedRole = 'manager';
 
 export interface EventInviteRecord {
   code: string;
@@ -72,27 +85,18 @@ const MANAGER_ALLOWED_UPDATE_KEYS = [
   'tasks',
   'assignedTasks',
   'projects',
-  'garageTools',
   'sessions',
-  'subEvents',
   'chatNotes',
   'teamMembers',
   'activityLogs',
-] as const;
-
-const EMPLOYEE_ALLOWED_UPDATE_KEYS = [
-  'tasks',
-  'garageTools',
-  'teamMembers',
-  'chatNotes',
-  'activityLogs',
+  'toolRequests',
 ] as const;
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function generateInviteCode(): string {
   let suffix = '';
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 8; i++) {
     suffix += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
   }
   return `EVT-${suffix}`;
@@ -145,11 +149,14 @@ export function useEventTeamAccess({
     }
   });
 
-  // Shared On-Site Device Mode (Role Switcher + Admin PIN)
+  // Shared On-Site Device Mode (Role Switcher + Admin PIN — Admin & Manager only)
+  const initialUid = auth.currentUser?.uid || null;
   const [deviceRole, setDeviceRole] = useState<EventAccessRole>(() => {
     try {
-      const saved = localStorage.getItem(DEVICE_ROLE_STORAGE_KEY);
-      if (saved === 'manager' || saved === 'employee' || saved === 'admin') {
+      const saved = localStorage.getItem(
+        getScopedStorageKey(DEVICE_ROLE_STORAGE_KEY, initialUid)
+      );
+      if (saved === 'manager' || saved === 'admin') {
         return saved;
       }
     } catch {
@@ -160,7 +167,11 @@ export function useEventTeamAccess({
 
   const [deviceMemberName, setDeviceMemberName] = useState<string>(() => {
     try {
-      return localStorage.getItem(DEVICE_MEMBER_STORAGE_KEY) || '';
+      return (
+        localStorage.getItem(
+          getScopedStorageKey(DEVICE_MEMBER_STORAGE_KEY, initialUid)
+        ) || ''
+      );
     } catch {
       return '';
     }
@@ -168,15 +179,23 @@ export function useEventTeamAccess({
 
   const [adminPin, setAdminPinState] = useState<string>(() => {
     try {
-      return localStorage.getItem(ADMIN_PIN_STORAGE_KEY) || '';
+      return (
+        localStorage.getItem(
+          getScopedStorageKey(ADMIN_PIN_STORAGE_KEY, initialUid)
+        ) || ''
+      );
     } catch {
       return '';
     }
   });
 
+  const prevUidRef = useRef<string | null>(initialUid);
   const sharedWriteTimerRef = useRef<number | null>(null);
   const latestSharedEventRef = useRef<ManagedEventItem | null>(null);
   const remoteSharedEventRef = useRef<ManagedEventItem | null>(null);
+  const rawSharedParentRef = useRef<Record<string, unknown>>({});
+  const sharedSubDataRef = useRef<SubcollectionSnapshotState>(emptySubcollectionState());
+  const sharedSubLoadedRef = useRef<Set<SubcollectionKey>>(new Set());
   const dirtySharedKeysRef = useRef<Set<string>>(new Set());
   const pendingSharedLogsRef = useRef<EventActivityLogEntry[]>([]);
   const isSharedFlushingRef = useRef<boolean>(false);
@@ -185,33 +204,74 @@ export function useEventTeamAccess({
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
-      setAuthUser(u);
-      setAuthReady(true);
-      if (!u) {
+      const nextUid = u?.uid || null;
+      if (nextUid !== prevUidRef.current) {
+        prevUidRef.current = nextUid;
+        if (sharedWriteTimerRef.current) {
+          window.clearTimeout(sharedWriteTimerRef.current);
+          sharedWriteTimerRef.current = null;
+        }
+        dirtySharedKeysRef.current.clear();
+        pendingSharedLogsRef.current = [];
+        latestSharedEventRef.current = null;
+        remoteSharedEventRef.current = null;
         setOwnedInvites([]);
         setWorkspaceMembers([]);
         setJoinedEvents([]);
         setPendingEmailInvites([]);
         setActiveJoinedRef(null);
         setSharedEventData(null);
+        setSharedSyncError(null);
+
+        // Reload role/member/PIN scoped strictly to the newly active user
+        try {
+          const savedRole = localStorage.getItem(
+            getScopedStorageKey(DEVICE_ROLE_STORAGE_KEY, nextUid)
+          );
+          setDeviceRole(savedRole === 'manager' ? 'manager' : 'admin');
+          setDeviceMemberName(
+            localStorage.getItem(
+              getScopedStorageKey(DEVICE_MEMBER_STORAGE_KEY, nextUid)
+            ) || ''
+          );
+          setAdminPinState(
+            localStorage.getItem(
+              getScopedStorageKey(ADMIN_PIN_STORAGE_KEY, nextUid)
+            ) || ''
+          );
+        } catch {
+          setDeviceRole('admin');
+          setDeviceMemberName('');
+          setAdminPinState('');
+        }
       }
+
+      setAuthUser(u);
+      setAuthReady(true);
     });
     return () => unsub();
   }, []);
 
-  // Persist device-mode settings
+  // Persist device-mode settings scoped per user uid
   const updateDeviceRole = useCallback(
     (nextRole: EventAccessRole, memberName?: string) => {
+      const uid = auth.currentUser?.uid || null;
       setDeviceRole(nextRole);
       try {
-        localStorage.setItem(DEVICE_ROLE_STORAGE_KEY, nextRole);
+        localStorage.setItem(
+          getScopedStorageKey(DEVICE_ROLE_STORAGE_KEY, uid),
+          nextRole
+        );
       } catch {
         // ignore
       }
       if (memberName !== undefined) {
         setDeviceMemberName(memberName);
         try {
-          localStorage.setItem(DEVICE_MEMBER_STORAGE_KEY, memberName);
+          localStorage.setItem(
+            getScopedStorageKey(DEVICE_MEMBER_STORAGE_KEY, uid),
+            memberName
+          );
         } catch {
           // ignore
         }
@@ -221,13 +281,15 @@ export function useEventTeamAccess({
   );
 
   const saveAdminPin = useCallback((nextPin: string) => {
+    const uid = auth.currentUser?.uid || null;
     const clean = nextPin.replace(/\D/g, '').slice(0, 6);
+    const scopedKey = getScopedStorageKey(ADMIN_PIN_STORAGE_KEY, uid);
     setAdminPinState(clean);
     try {
       if (clean) {
-        localStorage.setItem(ADMIN_PIN_STORAGE_KEY, clean);
+        localStorage.setItem(scopedKey, clean);
       } else {
-        localStorage.removeItem(ADMIN_PIN_STORAGE_KEY);
+        localStorage.removeItem(scopedKey);
       }
     } catch {
       // ignore
@@ -257,36 +319,16 @@ export function useEventTeamAccess({
       const snap = await getDocs(invQ);
       const list: EventInviteRecord[] = snap.docs
         .map((d) => d.data() as EventInviteRecord)
+        .filter((inv) => inv.role === 'manager')
         .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
       setOwnedInvites(list);
     } catch {
       // Silently tolerate offline cache misses
     }
 
-    // 2. Members of current owned event
-    if (activeEventId && !activeJoinedRef) {
-      try {
-        const memQ = query(
-          collection(
-            db,
-            'users',
-            uid,
-            'eventWorkspaces',
-            activeEventId,
-            'members'
-          ),
-          limit(50)
-        );
-        const memSnap = await getDocs(memQ);
-        setWorkspaceMembers(
-          memSnap.docs.map((d) => d.data() as WorkspaceMemberRecord)
-        );
-      } catch {
-        setWorkspaceMembers([]);
-      }
-    }
+    // 2. Members are subscribed in real time in the dedicated onSnapshot effect below
 
-    // 3. Joined shared workspaces for this user
+    // 3. Joined shared workspaces for this user (Manager sessions only)
     let currentJoined: JoinedEventRef[] = [];
     try {
       const joinedQ = query(
@@ -294,13 +336,15 @@ export function useEventTeamAccess({
         limit(20)
       );
       const joinedSnap = await getDocs(joinedQ);
-      currentJoined = joinedSnap.docs.map((d) => d.data() as JoinedEventRef);
+      currentJoined = joinedSnap.docs
+        .map((d) => d.data() as JoinedEventRef)
+        .filter((j) => j.role === 'manager');
       setJoinedEvents(currentJoined);
     } catch {
       setJoinedEvents([]);
     }
 
-    // 4. Auto-discover verified-email pre-approved invites (Method 2)
+    // 4. Auto-discover verified-email pre-approved invites (Method 2 — Manager only)
     if (authUser.email && authUser.emailVerified) {
       try {
         const normalizedEmail = authUser.email.trim().toLowerCase();
@@ -318,6 +362,7 @@ export function useEventTeamAccess({
           .filter(
             (inv) =>
               inv.active &&
+              inv.role === 'manager' &&
               inv.ownerId !== uid &&
               !joinedKeys.has(`${inv.ownerId}_${inv.eventId}`)
           );
@@ -342,13 +387,43 @@ export function useEventTeamAccess({
     void refreshAccessDirectory();
   }, [refreshAccessDirectory]);
 
-  // Real-time listener for the currently opened Shared Workspace (Manager / Employee mode)
-  // Rebases local unsaved dirty fields onto incoming remote snapshots so concurrent edits never overwrite each other
+  // Real-time listener on owned event's verified members so joined users appear immediately in Settings & Teams
+  useEffect(() => {
+    if (!authReady || !authUser?.uid || authUser.isAnonymous || !activeEventId || activeJoinedRef) {
+      setWorkspaceMembers([]);
+      return;
+    }
+    const uid = authUser.uid;
+    const memQ = query(
+      collection(db, 'users', uid, 'eventWorkspaces', activeEventId, 'members'),
+      limit(50)
+    );
+    const unsub = onSnapshot(
+      memQ,
+      (snap) => {
+        setWorkspaceMembers(
+          snap.docs
+            .map((d) => d.data() as WorkspaceMemberRecord)
+            .filter((mem) => mem.role === 'manager')
+        );
+      },
+      () => {
+        // Leave existing list untouched on transient offline errors
+      }
+    );
+    return () => unsub();
+  }, [authReady, authUser?.uid, authUser?.isAnonymous, activeEventId, activeJoinedRef]);
+
+  // Real-time listener for the currently opened Shared Workspace (Manager mode)
+  // Listens to compact parent doc + Manager-allowed subcollections (tasks, chatNotes, activityLogs)
   useEffect(() => {
     dirtySharedKeysRef.current.clear();
     pendingSharedLogsRef.current = [];
     latestSharedEventRef.current = null;
     remoteSharedEventRef.current = null;
+    rawSharedParentRef.current = {};
+    sharedSubDataRef.current = emptySubcollectionState();
+    sharedSubLoadedRef.current = new Set();
 
     if (!authReady || !authUser?.uid || !activeJoinedRef) {
       setSharedEventData(null);
@@ -360,6 +435,49 @@ export function useEventTeamAccess({
     const path = `users/${ownerId}/eventWorkspaces/${eventId}`;
     const docRef = doc(db, 'users', ownerId, 'eventWorkspaces', eventId);
 
+    const rebuildSharedState = () => {
+      const parentEv = remoteSharedEventRef.current;
+      if (!parentEv) return;
+      const rawParent = rawSharedParentRef.current;
+      const subData = sharedSubDataRef.current;
+      const loaded = sharedSubLoadedRef.current;
+
+      const combined: ManagedEventItem = {
+        ...parentEv,
+        tasks: mergeSubcollectionWithLegacy<EventTaskItem>(
+          subData.tasks,
+          Array.isArray(rawParent.tasks) ? (rawParent.tasks as EventTaskItem[]) : undefined,
+          loaded.has('tasks')
+        ),
+        chatNotes: mergeSubcollectionWithLegacy<ChatNoteEntry>(
+          subData.chatNotes,
+          Array.isArray(rawParent.chatNotes) ? (rawParent.chatNotes as ChatNoteEntry[]) : undefined,
+          loaded.has('chatNotes')
+        ),
+        activityLogs: mergeActivityLogs(
+          subData.activityLogs,
+          Array.isArray(rawParent.activityLogs)
+            ? (rawParent.activityLogs as EventActivityLogEntry[])
+            : []
+        ),
+        toolRequests: subData.toolRequests || [],
+      };
+
+      const rebased =
+        dirtySharedKeysRef.current.size > 0 && latestSharedEventRef.current
+          ? rebaseRemoteEventWithLocalDirtyFields(
+              combined,
+              latestSharedEventRef.current,
+              dirtySharedKeysRef.current,
+              pendingSharedLogsRef.current
+            )
+          : combined;
+
+      latestSharedEventRef.current = rebased;
+      setSharedEventData(rebased);
+      setSharedSyncError(null);
+    };
+
     const unsubscribe = onSnapshot(
       docRef,
       (snap) => {
@@ -367,25 +485,13 @@ export function useEventTeamAccess({
           setSharedSyncError('This shared event is no longer available.');
           return;
         }
-        const raw = snap.data() as ManagedEventItem;
+        const raw = snap.data() as Record<string, unknown>;
+        rawSharedParentRef.current = raw;
         const [normalized] = normalizeEvents([
-          { ...raw, id: raw.id || snap.id },
+          { ...(raw as unknown as ManagedEventItem), id: String(raw.id || snap.id) },
         ]);
         remoteSharedEventRef.current = normalized;
-
-        const rebased =
-          dirtySharedKeysRef.current.size > 0 && latestSharedEventRef.current
-            ? rebaseRemoteEventWithLocalDirtyFields(
-                normalized,
-                latestSharedEventRef.current,
-                dirtySharedKeysRef.current,
-                pendingSharedLogsRef.current
-              )
-            : normalized;
-
-        latestSharedEventRef.current = rebased;
-        setSharedEventData(rebased);
-        setSharedSyncError(null);
+        rebuildSharedState();
       },
       (err) => {
         try {
@@ -398,8 +504,27 @@ export function useEventTeamAccess({
       }
     );
 
+    const subUnsub = subscribeEventSubcollections(
+      db,
+      ownerId,
+      eventId,
+      MANAGER_SUBCOLLECTION_KEYS,
+      (subKey, items) => {
+        sharedSubDataRef.current = {
+          ...sharedSubDataRef.current,
+          [subKey]: items,
+        };
+        sharedSubLoadedRef.current.add(subKey);
+        rebuildSharedState();
+      },
+      (subKey, subErr) => {
+        console.warn(`Shared subcollection sync issue (${subKey}):`, subErr);
+      }
+    );
+
     return () => {
       unsubscribe();
+      subUnsub();
       if (sharedWriteTimerRef.current) {
         window.clearTimeout(sharedWriteTimerRef.current);
         sharedWriteTimerRef.current = null;
@@ -424,13 +549,12 @@ export function useEventTeamAccess({
       if (!user || user.isAnonymous) {
         return {
           success: false,
-          error: 'Sign in with Google or Email first to create cloud invites.',
+          error: 'Sign in with Google first to create cloud invites.',
         };
       }
 
       const cleanName = (
-        params.memberName?.trim() ||
-        (params.role === 'manager' ? 'Any Manager' : 'Any Employee')
+        params.memberName?.trim() || 'Any Manager'
       ).slice(0, 120);
 
       const cleanEmail = (params.invitedEmail || '')
@@ -569,7 +693,7 @@ export function useEventTeamAccess({
       if (!user || user.isAnonymous) {
         return {
           success: false,
-          error: 'Please sign in with Google or Email first to join.',
+          error: 'Please sign in with Google first to join.',
         };
       }
 
@@ -609,6 +733,13 @@ export function useEventTeamAccess({
         };
       }
 
+      if ((invite.role as string) !== 'manager') {
+        return {
+          success: false,
+          error: 'Worker/Employee access has been removed. Only Admin and Manager access is active.',
+        };
+      }
+
       if (invite.ownerId === user.uid) {
         return {
           success: false,
@@ -627,15 +758,13 @@ export function useEventTeamAccess({
       }
 
       const nowIso = new Date().toISOString();
-      const isGenericInviteName =
-        invite.memberName === 'Any Manager' ||
-        invite.memberName === 'Any Employee';
+      const isGenericInviteName = invite.memberName === 'Any Manager';
       const memberDisplayName = (
         overrideName?.trim() ||
         (!isGenericInviteName ? invite.memberName : '') ||
         user.displayName ||
         user.email?.split('@')[0] ||
-        (invite.role === 'manager' ? 'Manager' : 'Employee')
+        'Manager'
       ).slice(0, 120);
 
       // 1. Create verified membership document under the owner's workspace (Master Gate)
@@ -762,7 +891,8 @@ export function useEventTeamAccess({
     [activeJoinedRef?.id]
   );
 
-  // Flush ONLY dirty role-allowed keys via updateDoc, merging activityLogs with latest remote state
+  // Flush ONLY dirty role-allowed keys: compact parent fields via updateDoc,
+  // tasks/chatNotes/activityLogs via individual subcollection doc diffs
   const flushSharedDirtyKeys = useCallback(async () => {
     if (!activeJoinedRef) return;
     if (isSharedFlushingRef.current) {
@@ -773,12 +903,7 @@ export function useEventTeamAccess({
       return;
     }
 
-    const allowedSet = new Set<string>(
-      activeJoinedRef.role === 'manager'
-        ? MANAGER_ALLOWED_UPDATE_KEYS
-        : EMPLOYEE_ALLOWED_UPDATE_KEYS
-    );
-
+    const allowedSet = new Set<string>(MANAGER_ALLOWED_UPDATE_KEYS);
     const keysToFlush = Array.from(dirtySharedKeysRef.current).filter((k) =>
       allowedSet.has(k)
     );
@@ -787,41 +912,91 @@ export function useEventTeamAccess({
       return;
     }
 
+    const parentKeys = keysToFlush.filter((k) => !SUBCOLLECTION_KEY_SET.has(k));
+    const subKeys = keysToFlush.filter((k) =>
+      MANAGER_SUBCOLLECTION_KEYS.includes(k as SubcollectionKey)
+    ) as SubcollectionKey[];
+
     isSharedFlushingRef.current = true;
     const logsToFlush = [...pendingSharedLogsRef.current];
     const flushedLogIds = new Set(logsToFlush.map((l) => l.id));
     const currentEv = latestSharedEventRef.current;
-    const cleaned = stripUndefinedDeep(currentEv) as unknown as Record<
-      string,
-      unknown
-    >;
-
-    const patch: Record<string, unknown> = {
-      updatedAt: new Date().toISOString(),
-    };
-    for (const key of keysToFlush) {
-      if (key === 'activityLogs') {
-        patch.activityLogs = stripUndefinedDeep(
-          mergeActivityLogs(
-            logsToFlush.length > 0 ? logsToFlush : currentEv.activityLogs || [],
-            remoteSharedEventRef.current?.activityLogs || []
-          )
-        );
-      } else if (cleaned[key] !== undefined) {
-        patch[key] = cleaned[key];
-      }
-    }
-
     const { ownerId, eventId } = activeJoinedRef;
     const path = `users/${ownerId}/eventWorkspaces/${eventId}`;
 
     try {
-      if (Object.keys(patch).length > 1) {
-        await updateDoc(
-          doc(db, 'users', ownerId, 'eventWorkspaces', eventId),
-          patch
-        );
+      if (parentKeys.length > 0) {
+        const cleaned = stripUndefinedDeep(currentEv) as unknown as Record<
+          string,
+          unknown
+        >;
+        const patch: Record<string, unknown> = {
+          updatedAt: new Date().toISOString(),
+        };
+        for (const key of parentKeys) {
+          if (cleaned[key] !== undefined) {
+            patch[key] = cleaned[key];
+          }
+        }
+        if (Object.keys(patch).length > 1) {
+          await updateDoc(
+            doc(db, 'users', ownerId, 'eventWorkspaces', eventId),
+            patch
+          );
+        }
       }
+
+      const prevSub = sharedSubDataRef.current;
+      const nextSubBaseline: SubcollectionSnapshotState = { ...prevSub };
+
+      for (const subKey of subKeys) {
+        if (subKey === 'activityLogs') {
+          const logsCandidate =
+            logsToFlush.length > 0 ? logsToFlush : currentEv.activityLogs || [];
+          const merged = mergeActivityLogs(logsCandidate, prevSub.activityLogs || []);
+          await syncSubcollectionDiff(
+            db,
+            ownerId,
+            eventId,
+            'activityLogs',
+            merged,
+            prevSub.activityLogs || []
+          );
+          nextSubBaseline.activityLogs = merged;
+        } else if (subKey === 'tasks') {
+          await syncSubcollectionDiff(
+            db,
+            ownerId,
+            eventId,
+            'tasks',
+            currentEv.tasks || [],
+            prevSub.tasks || []
+          );
+          nextSubBaseline.tasks = [...(currentEv.tasks || [])];
+        } else if (subKey === 'chatNotes') {
+          await syncSubcollectionDiff(
+            db,
+            ownerId,
+            eventId,
+            'chatNotes',
+            currentEv.chatNotes || [],
+            prevSub.chatNotes || []
+          );
+          nextSubBaseline.chatNotes = [...(currentEv.chatNotes || [])];
+        } else if (subKey === 'toolRequests') {
+          await syncSubcollectionDiff(
+            db,
+            ownerId,
+            eventId,
+            'toolRequests',
+            currentEv.toolRequests || [],
+            prevSub.toolRequests || []
+          );
+          nextSubBaseline.toolRequests = [...(currentEv.toolRequests || [])];
+        }
+      }
+      sharedSubDataRef.current = nextSubBaseline;
+
       for (const k of keysToFlush) {
         dirtySharedKeysRef.current.delete(k);
       }
@@ -860,11 +1035,7 @@ export function useEventTeamAccess({
     ) => {
       if (!activeJoinedRef) return;
 
-      const allowedSet = new Set<string>(
-        activeJoinedRef.role === 'manager'
-          ? MANAGER_ALLOWED_UPDATE_KEYS
-          : EMPLOYEE_ALLOWED_UPDATE_KEYS
-      );
+      const allowedSet = new Set<string>(MANAGER_ALLOWED_UPDATE_KEYS);
 
       const detectedKeys =
         changedKeys && changedKeys.length > 0
@@ -897,7 +1068,7 @@ export function useEventTeamAccess({
       sharedWriteTimerRef.current = window.setTimeout(() => {
         sharedWriteTimerRef.current = null;
         void flushSharedDirtyKeys();
-      }, 450);
+      }, 1200);
     },
     [activeJoinedRef, flushSharedDirtyKeys]
   );
@@ -911,8 +1082,7 @@ export function useEventTeamAccess({
     ? activeJoinedRef.memberName
     : deviceRole === 'admin'
     ? 'Admin'
-    : deviceMemberName ||
-      (deviceRole === 'manager' ? 'Manager' : 'Employee');
+    : deviceMemberName || 'Manager';
 
   const isJoinedSharedSession = Boolean(activeJoinedRef);
 

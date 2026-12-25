@@ -3,120 +3,31 @@ import {
   X,
   Check,
   Palette,
-  Layers,
-  Plus,
-  Search,
-  Trash2,
-  Store,
-  FolderArchive,
-  Globe,
-  Briefcase,
-  LayoutGrid,
-  FolderKanban,
-  MousePointerClick,
   CalendarDays,
-  ArrowUpRight,
   Moon,
   Sun,
   Sparkles,
   User,
-  Mail,
-  Lock,
   AtSign,
-  ArrowRight,
   LogOut,
   ShieldCheck,
   Cloud,
-  MessageSquare,
-  FileText,
+  UserPlus,
+  Mail,
+  Link2,
+  Copy,
+  Share2,
+  Trash2,
+  Power,
+  Users,
 } from 'lucide-react';
-import { useMCQ } from '../context/MCQContext';
-import { GlassAtmosphere, GlassClarity, ViewTab } from '../types';
-
-type AppTier = 'normal' | 'business';
-
-interface StoreCatalogItem {
-  id: string;
-  name: string;
-  subtitle: string;
-  category: string;
-  tier: AppTier;
-  iconName: string;
-  launchView?: ViewTab;
-  isCustom?: boolean;
-}
-
-const HOME_STORE_CATALOG: StoreCatalogItem[] = [
-  {
-    id: 'project-hub',
-    name: 'Project Hub',
-    subtitle: 'Projects, Kanban board, milestones, checklists, team, time & reports',
-    category: 'Project Management',
-    tier: 'business',
-    iconName: 'project-hub',
-    launchView: 'project-hub',
-  },
-  {
-    id: 'click-app',
-    name: 'Click',
-    subtitle: 'Add multiple links and auto-open in browser on a timer',
-    category: 'Business Automation',
-    tier: 'business',
-    iconName: 'click',
-    launchView: 'click-app',
-  },
-  {
-    id: 'event-management',
-    name: 'Event Management App',
-    subtitle: 'Events, RSVP guest list, QR check-in, run-of-show, ticket tiers & vendor budget',
-    category: 'Events & Operations',
-    tier: 'business',
-    iconName: 'event-management',
-    launchView: 'event-management',
-  },
-  {
-    id: 'doc-store',
-    name: 'Document Store',
-    subtitle: 'Upload and download personal documents anytime',
-    category: 'Storage',
-    tier: 'normal',
-    iconName: 'folder',
-    launchView: 'doc-store',
-  },
-  {
-    id: 'mcq-central',
-    name: 'MCQ Central',
-    subtitle: 'Under development · Coming soon',
-    category: 'Learning',
-    tier: 'normal',
-    iconName: 'mcq',
-    launchView: 'feed',
-  },
-  {
-    id: 'study-channels',
-    name: 'Peer Channels',
-    subtitle: 'Community posts and peer discussions',
-    category: 'Community',
-    tier: 'normal',
-    iconName: 'message',
-  },
-  {
-    id: 'current-affairs',
-    name: 'Daily Brief',
-    subtitle: 'Daily updates and highlights digest',
-    category: 'Digest',
-    tier: 'normal',
-    iconName: 'globe',
-  },
-  {
-    id: 'career-portal',
-    name: 'Career & Jobs',
-    subtitle: 'Opportunities, dates and trackers',
-    category: 'Career',
-    tier: 'normal',
-    iconName: 'briefcase',
-  },
-];
+import {
+  useApp,
+  type GlassAtmosphere,
+  type GlassClarity,
+} from '../context/AppContext';
+import type { ManagedEventItem } from './EventManagementAppView';
+import type { EventInviteRecord, useEventTeamAccess } from '../hooks/useEventTeamAccess';
 
 const AVATAR_TONES = [
   { id: 'bg-slate-800', label: 'Sumi Ink' },
@@ -127,7 +38,25 @@ const AVATAR_TONES = [
   { id: 'bg-rose-600', label: 'Vermilion' },
 ];
 
-export const HomeSettingsModal: React.FC = () => {
+export interface SettingsInviteControls {
+  activeEvent: ManagedEventItem | undefined;
+  canManageAdmin: boolean;
+  isCloudAccount: boolean;
+  onOpenAuthModal: () => void;
+  teamAccess: ReturnType<typeof useEventTeamAccess>;
+  onAddWorkerByName: (name: string) => void;
+  onOpenTeamsChannel: () => void;
+}
+
+interface HomeSettingsModalProps {
+  inviteControls?: SettingsInviteControls;
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
+  inviteControls,
+}) => {
   const {
     isSettingsModalOpen,
     setIsSettingsModalOpen,
@@ -137,12 +66,6 @@ export const HomeSettingsModal: React.FC = () => {
     setGlassAtmosphere,
     glassClarity,
     setGlassClarity,
-    installedStoreFeatures,
-    toggleStoreFeature,
-    customMiniApps,
-    addCustomMiniApp,
-    removeCustomMiniApp,
-    setCurrentView,
     currentUser,
     userProfile,
     updateUserProfile,
@@ -150,32 +73,28 @@ export const HomeSettingsModal: React.FC = () => {
     isAuthenticatedUser,
     authEmail,
     signInWithGoogle,
-    signInWithMCQAccount,
     signOutUser,
-  } = useMCQ();
+  } = useApp();
 
-  // Home Login form state (when signed out)
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [loginName, setLoginName] = useState('');
-  const [loginHandle, setLoginHandle] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authSuccess, setAuthSuccess] = useState<string | null>(null);
 
-  // Home Account profile edit state (when signed in)
   const [profileName, setProfileName] = useState(userProfile.name);
   const [profileHandle, setProfileHandle] = useState(userProfile.handle);
   const [profileSaved, setProfileSaved] = useState(false);
 
-  // App Store state
-  const [storeSearch, setStoreSearch] = useState('');
-  const [storeTierFilter, setStoreTierFilter] = useState<'all' | AppTier>('all');
-  const [showCustomAppForm, setShowCustomAppForm] = useState(false);
-  const [newStoreAppName, setNewStoreAppName] = useState('');
-  const [newStoreAppSubtitle, setNewStoreAppSubtitle] = useState('');
-  const [newStoreAppTier, setNewStoreAppTier] = useState<AppTier>('normal');
+  // Team Invites (Gmail-locked link) & Name-only Worker state
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteName, setInviteName] = useState('');
+  const [isCreatingInvite, setIsCreatingInvite] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [generatedInvite, setGeneratedInvite] = useState<{
+    invite: EventInviteRecord;
+    shareUrl: string;
+  } | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  const [workerNameInput, setWorkerNameInput] = useState('');
+  const [workerAddedMsg, setWorkerAddedMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setProfileName(userProfile.name);
@@ -184,42 +103,14 @@ export const HomeSettingsModal: React.FC = () => {
 
   if (!isSettingsModalOpen) return null;
 
-  const activeTab = settingsActiveTab || 'account';
-
-  const handleHomeDirectAuth = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError(null);
-    setAuthSuccess(null);
-    setIsSubmitting(true);
-
-    const res = await signInWithMCQAccount({
-      mode: authMode,
-      email,
-      password,
-      name: loginName.trim() || undefined,
-      handle: loginHandle.trim() || undefined,
-    });
-
-    setIsSubmitting(false);
-    if (!res.success && res.error) {
-      setAuthError(res.error);
-    } else if (res.success) {
-      setEmail('');
-      setPassword('');
-      setLoginName('');
-      setLoginHandle('');
-      setAuthSuccess(
-        authMode === 'signin'
-          ? 'Signed in to your WeSphere account.'
-          : 'Your WeSphere account is ready.'
-      );
-      window.setTimeout(() => setAuthSuccess(null), 2600);
-    }
-  };
+  const activeTab =
+    settingsActiveTab === 'display'
+      ? 'display'
+      : settingsActiveTab === 'invites'
+      ? 'invites'
+      : 'account';
 
   const handleGoogleSignIn = async () => {
-    setAuthError(null);
-    setAuthSuccess(null);
     setIsSubmitting(true);
     try {
       await signInWithGoogle();
@@ -231,7 +122,11 @@ export const HomeSettingsModal: React.FC = () => {
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = profileName.trim();
-    const trimmedHandle = profileHandle.trim().replace(/^@/, '').toLowerCase().replace(/[^a-z0-9_]/g, '_');
+    const trimmedHandle = profileHandle
+      .trim()
+      .replace(/^@/, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '_');
     if (!trimmedName) return;
     updateUserProfile({
       name: trimmedName,
@@ -243,150 +138,89 @@ export const HomeSettingsModal: React.FC = () => {
 
   const handleSignOut = async () => {
     await signOutUser();
-    setAuthSuccess(null);
-    setAuthError(null);
   };
 
-  const allStoreItems: StoreCatalogItem[] = [
-    ...HOME_STORE_CATALOG.map((item) => ({ ...item, isCustom: false })),
-    ...customMiniApps.map((item) => ({
-      ...item,
-      tier: item.tier || 'normal',
-      isCustom: true,
-    })),
-  ];
+  const cleanInviteEmail = inviteEmail.trim().toLowerCase();
+  const isValidInviteEmail = EMAIL_PATTERN.test(cleanInviteEmail);
 
-  const filteredStoreItems = allStoreItems.filter((item) => {
-    if (storeTierFilter !== 'all' && item.tier !== storeTierFilter) return false;
-    if (!storeSearch.trim()) return true;
-    const q = storeSearch.toLowerCase();
-    return (
-      item.name.toLowerCase().includes(q) ||
-      item.subtitle.toLowerCase().includes(q) ||
-      item.category.toLowerCase().includes(q)
-    );
-  });
+  const handleCreateGmailInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inviteControls?.activeEvent || !inviteControls.teamAccess) return;
+    if (!isValidInviteEmail) {
+      setInviteError('Enter a valid Gmail address (e.g. name@gmail.com).');
+      return;
+    }
 
-  const normalStoreItems = filteredStoreItems.filter((item) => item.tier === 'normal');
-  const businessStoreItems = filteredStoreItems.filter((item) => item.tier === 'business');
+    setInviteError(null);
+    setIsCreatingInvite(true);
+    const derivedName =
+      inviteName.trim() ||
+      cleanInviteEmail.split('@')[0].replace(/[._-]+/g, ' ').slice(0, 60) ||
+      'Team Member';
 
-  const renderStoreIcon = (iconName: string) => {
-    switch (iconName) {
-      case 'project-hub':
-        return <FolderKanban className="w-4 h-4" />;
-      case 'click':
-        return <MousePointerClick className="w-4 h-4" />;
-      case 'event-management':
-        return <CalendarDays className="w-4 h-4" />;
-      case 'folder':
-        return <FolderArchive className="w-4 h-4" />;
-      case 'mcq':
-        return <Layers className="w-4 h-4" />;
-      case 'message':
-        return <MessageSquare className="w-4 h-4" />;
-      case 'globe':
-        return <Globe className="w-4 h-4" />;
-      case 'briefcase':
-        return <Briefcase className="w-4 h-4" />;
-      default:
-        return <LayoutGrid className="w-4 h-4" />;
+    const res = await inviteControls.teamAccess.createInvite({
+      event: inviteControls.activeEvent,
+      role: 'manager',
+      memberName: derivedName,
+      invitedEmail: cleanInviteEmail,
+    });
+    setIsCreatingInvite(false);
+
+    if (res.success && res.invite && res.shareUrl) {
+      setGeneratedInvite({ invite: res.invite, shareUrl: res.shareUrl });
+      setInviteEmail('');
+      setInviteName('');
+    } else {
+      setInviteError(res.error || 'Could not generate invite link.');
     }
   };
 
-  const handleCreateCustomApp = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newStoreAppName.trim()) return;
-    addCustomMiniApp(
-      newStoreAppName,
-      newStoreAppSubtitle,
-      newStoreAppTier === 'business' ? 'Business' : 'Personal',
-      newStoreAppTier
-    );
-    setNewStoreAppName('');
-    setNewStoreAppSubtitle('');
-    setNewStoreAppTier('normal');
-    setShowCustomAppForm(false);
+  const handleCopyText = async (text: string, codeKey: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedCode(codeKey);
+    window.setTimeout(() => setCopiedCode(null), 2000);
   };
 
-  const renderStoreRow = (feature: StoreCatalogItem) => {
-    const isAdded = installedStoreFeatures.includes(feature.id);
-    const isBusiness = feature.tier === 'business';
-    return (
-      <div
-        key={feature.id}
-        className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
-      >
-        <div className="flex items-center gap-3 min-w-0 flex-1">
-          <div
-            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-              isBusiness
-                ? 'bg-blue-600 text-white'
-                : isAdded
-                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                : 'glass-inset text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            {renderStoreIcon(feature.iconName)}
-          </div>
-          <div className="min-w-0">
-            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-              {feature.name}
-            </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              {feature.subtitle}
-            </div>
-          </div>
-        </div>
+  const handleShareWhatsApp = (shareUrl: string, email: string) => {
+    const eventTitle = inviteControls?.activeEvent?.title || 'Event Workspace';
+    const message = `You are invited to join "${eventTitle}" on Event Management.\n\nSign in with your Google account (${email}) and open this link:\n${shareUrl}`;
+    const url = `https://wa.me/?text=${encodeURIComponent(message)}`;
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {feature.launchView && (
-            <button
-              type="button"
-              onClick={() => {
-                const target = feature.launchView;
-                if (!target) return;
-                setIsSettingsModalOpen(false);
-                setCurrentView(target);
-              }}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/10 flex items-center gap-1 cursor-pointer whitespace-nowrap"
-            >
-              <span>Open</span>
-              <ArrowUpRight className="w-3 h-3" />
-            </button>
-          )}
-
-          {feature.isCustom && (
-            <button
-              type="button"
-              onClick={() => removeCustomMiniApp(feature.id)}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50/80 dark:hover:bg-red-500/15 cursor-pointer"
-              title="Delete"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => toggleStoreFeature(feature.id)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-              isAdded
-                ? 'glass-inset hover:bg-white/80 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200'
-                : isBusiness
-                ? 'bg-blue-600 hover:bg-blue-700 text-white'
-                : 'bg-slate-900 dark:bg-white hover:bg-black dark:hover:bg-slate-200 text-white dark:text-slate-900'
-            }`}
-          >
-            {isAdded ? 'Added' : 'Add'}
-          </button>
-        </div>
-      </div>
-    );
+  const handleQuickAddWorker = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = workerNameInput.trim();
+    if (!trimmed || !inviteControls) return;
+    inviteControls.onAddWorkerByName(trimmed);
+    setWorkerNameInput('');
+    setWorkerAddedMsg(`Added "${trimmed}" to Workers in Teams.`);
+    window.setTimeout(() => setWorkerAddedMsg(null), 2500);
   };
 
   const hasProfileChanges =
     profileName.trim() !== userProfile.name ||
     profileHandle.trim().replace(/^@/, '') !== userProfile.handle;
+
+  const activeEventInvites = (inviteControls?.teamAccess.ownedInvites || []).filter(
+    (inv) => !inviteControls?.activeEvent || inv.eventId === inviteControls.activeEvent.id
+  );
+  const joinedMembers = inviteControls?.teamAccess.workspaceMembers || [];
 
   return (
     <div
@@ -397,32 +231,32 @@ export const HomeSettingsModal: React.FC = () => {
         className="glass-modal rounded-3xl w-full max-w-lg overflow-hidden flex flex-col max-h-[88vh] text-slate-900 dark:text-slate-100 animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Minimal WeSphere Home Header */}
+        {/* Header */}
         <div className="px-5 py-4 flex items-center justify-between border-b border-slate-200/60 dark:border-white/10 shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center shadow-xs shrink-0">
-              <LayoutGrid className="w-4 h-4" />
+              <CalendarDays className="w-4 h-4" />
             </div>
             <div>
               <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 leading-tight">
-                WeSphere Settings
+                Settings
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Home account, display &amp; apps
+                Account, team invites &amp; display
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setIsSettingsModalOpen(false)}
-            aria-label="Close WeSphere settings"
+            aria-label="Close settings"
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/60 dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Clean 3-Tab Switcher (Login & Account, Display, App Store) */}
+        {/* Clean 3-Tab Switcher (Account, Team Invites, Display & Theme) */}
         <div className="px-5 pt-2 border-b border-slate-200/70 dark:border-white/10 flex items-center gap-5 shrink-0 overflow-x-auto">
           <button
             type="button"
@@ -434,7 +268,20 @@ export const HomeSettingsModal: React.FC = () => {
             }`}
           >
             <User className="w-3.5 h-3.5" />
-            <span>Login &amp; Account</span>
+            <span>Account</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSettingsActiveTab('invites')}
+            className={`pb-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 -mb-px cursor-pointer whitespace-nowrap ${
+              activeTab === 'invites'
+                ? 'border-slate-900 dark:border-white text-slate-900 dark:text-white'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+            }`}
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>Team Invites</span>
           </button>
 
           <button
@@ -447,37 +294,16 @@ export const HomeSettingsModal: React.FC = () => {
             }`}
           >
             <Palette className="w-3.5 h-3.5" />
-            <span>Display</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSettingsActiveTab('store')}
-            className={`pb-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 -mb-px cursor-pointer whitespace-nowrap ${
-              activeTab === 'store'
-                ? 'border-slate-900 dark:border-white text-slate-900 dark:text-white'
-                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-            }`}
-          >
-            <Store className="w-3.5 h-3.5" />
-            <span>App Store</span>
+            <span>Display &amp; Theme</span>
           </button>
         </div>
 
-        {/* Content Body */}
+        {/* Body */}
         <div className="p-5 overflow-y-auto flex-1">
           {activeTab === 'account' && (
             <div className="space-y-4">
-              {authSuccess && (
-                <div className="p-3 rounded-xl glass-inset text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
-                  <Check className="w-3.5 h-3.5 shrink-0" />
-                  <span>{authSuccess}</span>
-                </div>
-              )}
-
               {isAuthenticatedUser ? (
                 <>
-                  {/* Signed-in WeSphere Account Summary Card */}
                   <div className="p-4 rounded-2xl glass-inset flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div
@@ -496,8 +322,8 @@ export const HomeSettingsModal: React.FC = () => {
                           <Cloud className="w-3 h-3" />
                           <span>
                             {firebaseUser && !firebaseUser.isAnonymous
-                              ? 'WeSphere Cloud Sync active'
-                              : 'WeSphere Account signed in'}
+                              ? 'Cloud Sync active'
+                              : 'Account signed in'}
                           </span>
                         </div>
                       </div>
@@ -513,7 +339,6 @@ export const HomeSettingsModal: React.FC = () => {
                     </button>
                   </div>
 
-                  {/* Home Profile Quick Editor */}
                   <form onSubmit={handleSaveProfile} className="space-y-3.5 pt-1">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
@@ -564,7 +389,6 @@ export const HomeSettingsModal: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Avatar Tone */}
                     <div className="flex items-center justify-between gap-3 pt-1">
                       <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                         Avatar Tone
@@ -603,203 +427,333 @@ export const HomeSettingsModal: React.FC = () => {
                       </div>
                     )}
                   </form>
-
-                  {/* Connected Home Workspaces */}
-                  <div className="pt-4 border-t border-slate-200/60 dark:border-white/10 space-y-2.5">
-                    <span className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
-                      Synced Home Apps
-                    </span>
-                    <div className="grid grid-cols-2 gap-2">
-                      {[
-                        { label: 'Smart Calendar', icon: CalendarDays },
-                        { label: 'Notes Studio', icon: FileText },
-                        { label: 'Document Store', icon: FolderArchive },
-                        { label: 'Event Management', icon: Briefcase },
-                      ].map((app) => {
-                        const Icon = app.icon;
-                        return (
-                          <div
-                            key={app.label}
-                            className="px-3 py-2.5 rounded-xl glass-inset flex items-center gap-2.5"
-                          >
-                            <Icon className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-                            <span className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
-                              {app.label}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
                 </>
               ) : (
+                <div className="space-y-4">
+                  <div className="p-3.5 rounded-2xl glass-inset flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        Sign in to Event Management
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                        Keep every event workspace, budget, schedule, and team invite isolated and synced securely in the cloud.
+                      </p>
+                    </div>
+                    <ShieldCheck className="w-5 h-5 text-slate-400 dark:text-slate-500 shrink-0" />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleGoogleSignIn}
+                    disabled={isSubmitting}
+                    className="w-full py-2.5 px-4 rounded-xl bg-slate-900 dark:bg-white hover:bg-black dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-bold flex items-center justify-center gap-2.5 transition-all shadow-xs disabled:opacity-50 cursor-pointer"
+                  >
+                    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="currentColor"
+                        d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 15.64 5 12c0-3.64 3.36-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"
+                      />
+                    </svg>
+                    <span>{isSubmitting ? 'Signing in...' : 'Continue with Google'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'invites' && (
+            <div className="space-y-5">
+              {!inviteControls?.canManageAdmin ? (
+                <div className="p-4 rounded-2xl glass-inset text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Only the Event Admin can send invites or add workers. Switch back to Admin role to manage team access.
+                </div>
+              ) : !inviteControls.activeEvent ? (
+                <div className="p-4 rounded-2xl glass-inset text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Create an event workspace first before inviting team members or adding workers.
+                </div>
+              ) : (
                 <>
-                  {/* Signed-out Home Login View */}
-                  <div className="space-y-4">
-                    <div className="p-3.5 rounded-2xl glass-inset flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                          Sign in to WeSphere Home
-                        </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                          Sync your calendar, notes, documents, and team workspaces across devices.
-                        </p>
-                      </div>
-                      <ShieldCheck className="w-5 h-5 text-slate-400 dark:text-slate-500 shrink-0" />
+                  {/* 1. Gmail Invite Link Creator */}
+                  <div className="space-y-3">
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                        <Mail className="w-3.5 h-3.5 text-[#1daa61]" />
+                        <span>Invite by Gmail</span>
+                      </h4>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                        Type a Gmail address to generate a locked invite link. After they sign in with that Google account and join, they are added automatically to <strong>Teams</strong> so you can set their role.
+                      </p>
                     </div>
 
-                    {/* Google Sign-In */}
-                    <button
-                      type="button"
-                      onClick={handleGoogleSignIn}
-                      disabled={isSubmitting}
-                      className="w-full py-2.5 px-4 rounded-xl bg-slate-900 dark:bg-white hover:bg-black dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-bold flex items-center justify-center gap-2.5 transition-all shadow-xs disabled:opacity-50 cursor-pointer"
-                    >
-                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                        <path
-                          fill="currentColor"
-                          d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 15.64 5 12c0-3.64 3.36-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"
-                        />
-                      </svg>
-                      <span>Continue with Google</span>
-                    </button>
-
-                    {/* Divider */}
-                    <div className="relative flex items-center justify-center">
-                      <div className="border-t border-slate-200/70 dark:border-white/10 w-full" />
-                      <span className="px-3 text-[10px] font-mono uppercase tracking-widest text-slate-400 shrink-0">
-                        Or with email
-                      </span>
-                      <div className="border-t border-slate-200/70 dark:border-white/10 w-full" />
-                    </div>
-
-                    {/* Sign In / Create Account Toggle */}
-                    <div className="grid grid-cols-2 p-1 glass-inset rounded-xl">
+                    {!inviteControls.isCloudAccount ? (
                       <button
                         type="button"
                         onClick={() => {
-                          setAuthMode('signin');
-                          setAuthError(null);
+                          setIsSettingsModalOpen(false);
+                          inviteControls.onOpenAuthModal();
                         }}
-                        className={`py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                          authMode === 'signin'
-                            ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-2xs'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                        }`}
+                        className="w-full py-2.5 px-4 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
                       >
-                        Sign In
+                        <Cloud className="w-3.5 h-3.5" />
+                        <span>Sign in with Google to create invite links</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAuthMode('signup');
-                          setAuthError(null);
-                        }}
-                        className={`py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                          authMode === 'signup'
-                            ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-2xs'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Create Account
-                      </button>
-                    </div>
-
-                    {authError && (
-                      <div className="p-3 rounded-xl glass-inset text-xs font-medium text-rose-700 dark:text-rose-300">
-                        {authError}
-                      </div>
-                    )}
-
-                    <form onSubmit={handleHomeDirectAuth} className="space-y-3">
-                      {authMode === 'signup' && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                              Full Name
-                            </label>
-                            <div className="relative">
-                              <User className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                              <input
-                                type="text"
-                                required
-                                value={loginName}
-                                onChange={(e) => setLoginName(e.target.value)}
-                                placeholder="e.g., Kenji Sato"
-                                className="w-full pl-8 pr-3 py-2 text-xs glass-inset text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-                              />
-                            </div>
-                          </div>
-
-                          <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                              Username
-                            </label>
-                            <div className="relative">
-                              <AtSign className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                              <input
-                                type="text"
-                                value={loginHandle}
-                                onChange={(e) => setLoginHandle(e.target.value)}
-                                placeholder="kenji_sato"
-                                className="w-full pl-8 pr-3 py-2 text-xs glass-inset text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                          Email Address
-                        </label>
+                    ) : (
+                      <form onSubmit={handleCreateGmailInvite} className="space-y-2.5">
                         <div className="relative">
                           <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
                             type="email"
-                            required
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            placeholder="you@example.com"
-                            className="w-full pl-8 pr-3 py-2 text-xs glass-inset text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                            value={inviteEmail}
+                            onChange={(e) => {
+                              setInviteEmail(e.target.value);
+                              setInviteError(null);
+                            }}
+                            placeholder="Enter Gmail address (e.g. name@gmail.com)"
+                            className="w-full pl-8 pr-3 py-2.5 text-xs glass-inset text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1daa61]/40"
                           />
                         </div>
-                      </div>
 
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                          Password
-                        </label>
-                        <div className="relative">
-                          <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        {inviteEmail.trim().length > 0 && (
                           <input
-                            type="password"
-                            required
-                            minLength={6}
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            placeholder="••••••••"
-                            className="w-full pl-8 pr-3 py-2 text-xs glass-inset text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                            type="text"
+                            maxLength={80}
+                            value={inviteName}
+                            onChange={(e) => setInviteName(e.target.value)}
+                            placeholder="Optional display name (shows in Teams)"
+                            className="w-full px-3 py-2 text-xs glass-inset text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1daa61]/40"
                           />
+                        )}
+
+                        {inviteError && (
+                          <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                            {inviteError}
+                          </p>
+                        )}
+
+                        {/* Show the invite link creation action prominently once a valid email is typed */}
+                        {isValidInviteEmail && (
+                          <button
+                            type="submit"
+                            disabled={isCreatingInvite}
+                            className="w-full py-2.5 px-4 rounded-xl bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                            <span>
+                              {isCreatingInvite
+                                ? 'Generating invite link...'
+                                : `Invite ${cleanInviteEmail} as Link`}
+                            </span>
+                          </button>
+                        )}
+                      </form>
+                    )}
+
+                    {/* Freshly Generated Shareable Invite Link */}
+                    {generatedInvite && (
+                      <div className="p-3.5 rounded-2xl bg-emerald-50/90 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 space-y-2.5">
+                        <div className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                          Invite link ready for {generatedInvite.invite.invitedEmail}
+                        </div>
+                        <div className="p-2 rounded-lg bg-white/90 dark:bg-slate-900/60 border border-emerald-200/80 dark:border-white/10 text-[11px] font-mono text-slate-700 dark:text-slate-200 break-all select-all">
+                          {generatedInvite.shareUrl}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleCopyText(
+                                generatedInvite.shareUrl,
+                                `gen-${generatedInvite.invite.code}`
+                              )
+                            }
+                            className="flex-1 py-1.5 px-3 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            {copiedCode === `gen-${generatedInvite.invite.code}` ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Copy Link</span>
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleShareWhatsApp(
+                                generatedInvite.shareUrl,
+                                generatedInvite.invite.invitedEmail
+                              )
+                            }
+                            className="py-1.5 px-3 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                            <span>WhatsApp</span>
+                          </button>
                         </div>
                       </div>
+                    )}
+                  </div>
 
+                  {/* 2. Quick Add Worker (Name only — no account required) */}
+                  <div className="pt-4 border-t border-slate-200/60 dark:border-white/10 space-y-2.5">
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Add Worker (Name only)</span>
+                      </h4>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        Workers do not need a Google account or invite link. Add just their name to track them under Teams.
+                      </p>
+                    </div>
+                    <form onSubmit={handleQuickAddWorker} className="flex gap-2">
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={workerNameInput}
+                        onChange={(e) => setWorkerNameInput(e.target.value)}
+                        placeholder="Worker name (e.g. Karthik)"
+                        className="flex-1 px-3 py-2 text-xs glass-inset text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                      />
                       <button
                         type="submit"
-                        disabled={isSubmitting}
-                        className="w-full py-2.5 px-4 rounded-xl glass-inset hover:bg-white/80 dark:hover:bg-white/15 text-slate-900 dark:text-slate-100 text-xs font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-50 cursor-pointer"
+                        disabled={!workerNameInput.trim()}
+                        className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white hover:bg-black dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-bold disabled:opacity-40 cursor-pointer shrink-0"
                       >
-                        <span>
-                          {isSubmitting
-                            ? 'Signing in...'
-                            : authMode === 'signin'
-                            ? 'Sign In to WeSphere'
-                            : 'Create WeSphere Account'}
-                        </span>
-                        <ArrowRight className="w-3.5 h-3.5" />
+                        Add Worker
                       </button>
                     </form>
+                    {workerAddedMsg && (
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                        <span>{workerAddedMsg}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsSettingsModalOpen(false);
+                            inviteControls.onOpenTeamsChannel();
+                          }}
+                          className="font-bold underline cursor-pointer"
+                        >
+                          Open Teams
+                        </button>
+                      </div>
+                    )}
                   </div>
+
+                  {/* 3. Sent Invite Links & Joined Members */}
+                  {(activeEventInvites.length > 0 || joinedMembers.length > 0) && (
+                    <div className="pt-4 border-t border-slate-200/60 dark:border-white/10 space-y-3">
+                      {joinedMembers.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            Joined Accounts ({joinedMembers.length})
+                          </div>
+                          {joinedMembers.map((mem) => (
+                            <div
+                              key={mem.uid}
+                              className="p-2.5 rounded-xl glass-inset flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                  {mem.name}
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                  {mem.email || 'Verified account'} · Added to Teams
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (inviteControls.activeEvent) {
+                                    void inviteControls.teamAccess.revokeMember(
+                                      inviteControls.activeEvent.id,
+                                      mem.uid
+                                    );
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer shrink-0"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {activeEventInvites.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            Sent Invites ({activeEventInvites.length})
+                          </div>
+                          {activeEventInvites.map((inv) => {
+                            const linkUrl = `${window.location.origin}/?join=${encodeURIComponent(
+                              inv.code
+                            )}`;
+                            return (
+                              <div
+                                key={inv.code}
+                                className="p-2.5 rounded-xl glass-inset flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                    {inv.invitedEmail || inv.memberName}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                    {inv.claimedByUid
+                                      ? 'Joined'
+                                      : inv.active
+                                      ? 'Pending link'
+                                      : 'Revoked'}
+                                    {' · '}
+                                    <span className="font-mono">{inv.code}</span>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    title="Copy invite link"
+                                    onClick={() => void handleCopyText(linkUrl, inv.code)}
+                                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer"
+                                  >
+                                    {copiedCode === inv.code ? (
+                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title={inv.active ? 'Disable link' : 'Reactivate link'}
+                                    onClick={() =>
+                                      void inviteControls.teamAccess.toggleInviteActive(inv)
+                                    }
+                                    className={`p-1.5 rounded-lg hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer ${
+                                      inv.active ? 'text-emerald-600' : 'text-slate-400'
+                                    }`}
+                                  >
+                                    <Power className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Delete invite"
+                                    onClick={() =>
+                                      void inviteControls.teamAccess.deleteInvite(inv)
+                                    }
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -807,7 +761,6 @@ export const HomeSettingsModal: React.FC = () => {
 
           {activeTab === 'display' && (
             <div className="space-y-5">
-              {/* Optical Atmosphere Selector (3 Light Kanso + Obsidian Dark Glass) */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <label className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
@@ -892,7 +845,6 @@ export const HomeSettingsModal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Glass Clarity Control */}
               <div className="space-y-2.5 pt-4 border-t border-slate-200/60 dark:border-white/10">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
@@ -934,190 +886,11 @@ export const HomeSettingsModal: React.FC = () => {
                   })}
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Adjusts floating chrome refraction, frosted content opacity, and edge bevel contrast across your Home workspace.
+                  Adjusts floating chrome refraction, frosted content opacity, and edge bevel contrast across your Event Management workspace.
                 </p>
               </div>
             </div>
           )}
-
-          {activeTab === 'store' && (
-            <div className="space-y-4">
-              {/* Search + Compact Custom Button */}
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={storeSearch}
-                    onChange={(e) => setStoreSearch(e.target.value)}
-                    placeholder="Search apps..."
-                    className="w-full pl-8 pr-7 py-2 text-xs glass-inset rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/40 text-slate-900 dark:text-slate-100 placeholder-slate-400"
-                  />
-                  {storeSearch && (
-                    <button
-                      type="button"
-                      onClick={() => setStoreSearch('')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowCustomAppForm((v) => !v)}
-                  className="px-3 py-2 rounded-xl glass-inset hover:bg-white/80 dark:hover:bg-white/12 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Custom</span>
-                </button>
-              </div>
-
-              {/* Tier Filter Control */}
-              <div className="inline-flex items-center gap-1 p-1 rounded-lg glass-inset">
-                {(
-                  [
-                    { id: 'all', label: 'All Apps' },
-                    { id: 'normal', label: 'Normal Apps' },
-                    { id: 'business', label: 'Business Apps' },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setStoreTierFilter(tab.id)}
-                    className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      storeTierFilter === tab.id
-                        ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Collapsible Create Custom Mini-App Form */}
-              {showCustomAppForm && (
-                <form
-                  onSubmit={handleCreateCustomApp}
-                  className="p-3.5 rounded-xl glass-inset space-y-2.5"
-                >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={newStoreAppName}
-                      onChange={(e) => setNewStoreAppName(e.target.value)}
-                      placeholder="App name..."
-                      className="px-3 py-1.5 text-xs rounded-lg glass-inset text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-                      autoFocus
-                    />
-                    <input
-                      type="text"
-                      value={newStoreAppSubtitle}
-                      onChange={(e) => setNewStoreAppSubtitle(e.target.value)}
-                      placeholder="Short note (optional)"
-                      className="px-3 py-1.5 text-xs rounded-lg glass-inset text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="inline-flex items-center gap-1 p-0.5 rounded-lg glass-inset">
-                      <button
-                        type="button"
-                        onClick={() => setNewStoreAppTier('normal')}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
-                          newStoreAppTier === 'normal'
-                            ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Normal App
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setNewStoreAppTier('business')}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
-                          newStoreAppTier === 'business'
-                            ? 'bg-blue-600 text-white'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Business App
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowCustomAppForm(false)}
-                        className="px-2.5 py-1 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={!newStoreAppName.trim()}
-                        className="px-3 py-1 rounded-lg bg-slate-900 dark:bg-white hover:bg-black dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-40 cursor-pointer"
-                      >
-                        Create &amp; Add
-                      </button>
-                    </div>
-                  </div>
-                </form>
-              )}
-
-              {/* Grouped Store Sections: Business Apps & Normal Apps */}
-              {businessStoreItems.length > 0 && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-blue-700 dark:text-sky-400">Business Apps</span>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Pro Suite · Free early access
-                    </span>
-                  </div>
-                  <div className="divide-y divide-slate-200/60 dark:divide-white/10">
-                    {businessStoreItems.map(renderStoreRow)}
-                  </div>
-                </div>
-              )}
-
-              {normalStoreItems.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-slate-200/60 dark:border-white/10 first:pt-0 first:border-t-0">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">Normal Apps</span>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Free for everyday use
-                    </span>
-                  </div>
-                  <div className="divide-y divide-slate-200/60 dark:divide-white/10">
-                    {normalStoreItems.map(renderStoreRow)}
-                  </div>
-                </div>
-              )}
-
-              {filteredStoreItems.length === 0 && (
-                <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-6">
-                  No apps matched "{storeSearch}".
-                </p>
-              )}
-
-              <p className="text-[11px] text-slate-400 pt-2 border-t border-slate-200/60 dark:border-white/10">
-                Calendar and Notes stay in Normal Apps on your Home screen by default.
-              </p>
-            </div>
-          )}
-        </div>
-
-        {/* Minimal Footer */}
-        <div className="px-5 py-3 border-t border-slate-200/60 dark:border-white/10 flex justify-end shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsSettingsModalOpen(false)}
-            className="px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white hover:bg-black dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-semibold transition-colors cursor-pointer"
-          >
-            Done
-          </button>
         </div>
       </div>
     </div>
