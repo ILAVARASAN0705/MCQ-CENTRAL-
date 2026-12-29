@@ -17,7 +17,7 @@ export default defineConfig(() => {
           name: 'Event Management',
           short_name: 'Events',
           description:
-            'Manage events, checklists, projects, team roles, venues, bookings, budgets, and schedules with real-time cloud sync.',
+            'Manage events, checklists, team roles, venues, garage tools, bookings, budgets, and schedules with real-time cloud sync.',
           start_url: '/',
           scope: '/',
           display: 'standalone',
@@ -84,6 +84,20 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
+      },
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return;
+            if (id.includes('firebase')) return 'vendor-firebase';
+            if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
+            if (id.includes('lucide-react')) return 'vendor-icons';
+            if (id.includes('motion') || id.includes('canvas-confetti')) return 'vendor-motion';
+            if (id.includes('react-dom') || id.includes('/react/')) return 'vendor-react';
+          },
+        },
       },
     },
     server: {

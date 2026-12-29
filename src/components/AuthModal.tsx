@@ -5,13 +5,18 @@ import { useApp } from '../context/AppContext';
 export const AuthModal: React.FC = () => {
   const { isAuthModalOpen, setIsAuthModalOpen, signInWithGoogle } = useApp();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   if (!isAuthModalOpen) return null;
 
   const handleGoogleClick = async () => {
+    setAuthError(null);
     setIsSubmitting(true);
     try {
-      await signInWithGoogle();
+      const res = await signInWithGoogle();
+      if (!res.success) {
+        setAuthError(res.error || 'Google sign-in failed. Please try again.');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -55,6 +60,12 @@ export const AuthModal: React.FC = () => {
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
             Continue with your Google account to save your events, checklists, bookings, budgets, and team data privately in the cloud.
           </p>
+
+          {authError && (
+            <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+              {authError}
+            </p>
+          )}
 
           <button
             type="button"

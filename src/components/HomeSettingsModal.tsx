@@ -14,12 +14,12 @@ import {
   Cloud,
   UserPlus,
   Mail,
-  Link2,
-  Copy,
-  Share2,
   Trash2,
-  Power,
   Users,
+  RefreshCw,
+  ArrowRight,
+  MailCheck,
+  Ban,
 } from 'lucide-react';
 import {
   useApp,
@@ -27,7 +27,11 @@ import {
   type GlassClarity,
 } from '../context/AppContext';
 import type { ManagedEventItem } from './EventManagementAppView';
-import type { EventInviteRecord, useEventTeamAccess } from '../hooks/useEventTeamAccess';
+import type {
+  EventInviteRecord,
+  JoinedEventRef,
+  useEventTeamAccess,
+} from '../hooks/useEventTeamAccess';
 
 const AVATAR_TONES = [
   { id: 'bg-slate-800', label: 'Sumi Ink' },
@@ -46,6 +50,9 @@ export interface SettingsInviteControls {
   teamAccess: ReturnType<typeof useEventTeamAccess>;
   onAddWorkerByName: (name: string) => void;
   onOpenTeamsChannel: () => void;
+  onRemoveJoinedMember?: (eventId: string, memberUid: string, memberName: string) => Promise<void>;
+  onSwitchToAdmin?: () => void;
+  onReturnToOwnWorkspace?: () => void;
 }
 
 interface HomeSettingsModalProps {
@@ -53,6 +60,38 @@ interface HomeSettingsModalProps {
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function getInviteStatusMeta(inv: EventInviteRecord): {
+  label: string;
+  className: string;
+} {
+  if (inv.status === 'accepted' || inv.claimedByUid) {
+    return {
+      label: 'Accepted',
+      className:
+        'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300',
+    };
+  }
+  if (inv.status === 'declined') {
+    return {
+      label: 'Declined',
+      className:
+        'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300',
+    };
+  }
+  if (inv.active) {
+    return {
+      label: 'Pending',
+      className:
+        'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300',
+    };
+  }
+  return {
+    label: 'Cancelled',
+    className:
+      'bg-slate-200 text-slate-600 dark:bg-white/10 dark:text-slate-300',
+  };
+}
 
 export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
   inviteControls,
@@ -77,22 +116,28 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
   } = useApp();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [profileName, setProfileName] = useState(userProfile.name);
   const [profileHandle, setProfileHandle] = useState(userProfile.handle);
   const [profileSaved, setProfileSaved] = useState(false);
 
-  // Team Invites (Gmail-locked link) & Name-only Worker state
+  // Direct Gmail Invite state (no codes or links)
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
   const [isCreatingInvite, setIsCreatingInvite] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
-  const [generatedInvite, setGeneratedInvite] = useState<{
-    invite: EventInviteRecord;
-    shareUrl: string;
-  } | null>(null);
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [inviteSuccessMsg, setInviteSuccessMsg] = useState<string | null>(null);
 
+  // Pending Invite Accept / Deny actions
+  const [busyInviteCode, setBusyInviteCode] = useState<string | null>(null);
+  const [pendingActionError, setPendingActionError] = useState<string | null>(null);
+
+  // WhatsApp-style Exit Group inline confirmation
+  const [confirmExitGroupId, setConfirmExitGroupId] = useState<string | null>(null);
+  const [exitingGroupId, setExitingGroupId] = useState<string | null>(null);
+
+  // Quick Add Worker (name only)
   const [workerNameInput, setWorkerNameInput] = useState('');
   const [workerAddedMsg, setWorkerAddedMsg] = useState<string | null>(null);
 
@@ -100,6 +145,15 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
     setProfileName(userProfile.name);
     setProfileHandle(userProfile.handle);
   }, [userProfile.name, userProfile.handle, isSettingsModalOpen]);
+
+  useEffect(() => {
+    if (!isSettingsModalOpen) {
+      setConfirmExitGroupId(null);
+      setPendingActionError(null);
+      setInviteError(null);
+      setInviteSuccessMsg(null);
+    }
+  }, [isSettingsModalOpen]);
 
   if (!isSettingsModalOpen) return null;
 
@@ -110,10 +164,18 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
       ? 'invites'
       : 'account';
 
+  const pendingInvites = inviteControls?.teamAccess.pendingEmailInvites || [];
+  const joinedGroups = inviteControls?.teamAccess.joinedEvents || [];
+  const activeJoinedRef = inviteControls?.teamAccess.activeJoinedRef || null;
+
   const handleGoogleSignIn = async () => {
+    setAuthError(null);
     setIsSubmitting(true);
     try {
-      await signInWithGoogle();
+      const res = await signInWithGoogle();
+      if (!res.success) {
+        setAuthError(res.error || 'Google sign-in failed. Please try again.');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -143,7 +205,7 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
   const cleanInviteEmail = inviteEmail.trim().toLowerCase();
   const isValidInviteEmail = EMAIL_PATTERN.test(cleanInviteEmail);
 
-  const handleCreateGmailInvite = async (e: React.FormEvent) => {
+  const handleSendGmailInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteControls?.activeEvent || !inviteControls.teamAccess) return;
     if (!isValidInviteEmail) {
@@ -152,6 +214,7 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
     }
 
     setInviteError(null);
+    setInviteSuccessMsg(null);
     setIsCreatingInvite(true);
     const derivedName =
       inviteName.trim() ||
@@ -166,41 +229,70 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
     });
     setIsCreatingInvite(false);
 
-    if (res.success && res.invite && res.shareUrl) {
-      setGeneratedInvite({ invite: res.invite, shareUrl: res.shareUrl });
+    if (res.success) {
+      setInviteSuccessMsg(
+        `Invite sent to ${cleanInviteEmail}. It will appear in their Settings to Accept or Deny.`
+      );
       setInviteEmail('');
       setInviteName('');
     } else {
-      setInviteError(res.error || 'Could not generate invite link.');
+      setInviteError(res.error || 'Could not send Gmail invite.');
     }
   };
 
-  const handleCopyText = async (text: string, codeKey: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
+  const handleReinviteDeclined = async (inv: EventInviteRecord) => {
+    if (!inviteControls?.activeEvent || !inviteControls.teamAccess) return;
+    setInviteError(null);
+    setInviteSuccessMsg(null);
+    setBusyInviteCode(inv.code);
+    const res = await inviteControls.teamAccess.createInvite({
+      event: inviteControls.activeEvent,
+      role: 'manager',
+      memberName: inv.memberName,
+      invitedEmail: inv.invitedEmail,
+    });
+    setBusyInviteCode(null);
+    if (res.success) {
+      setInviteSuccessMsg(`Re-invited ${inv.invitedEmail}.`);
+    } else {
+      setInviteError(res.error || 'Could not re-invite user.');
     }
-    setCopiedCode(codeKey);
-    window.setTimeout(() => setCopiedCode(null), 2000);
   };
 
-  const handleShareWhatsApp = (shareUrl: string, email: string) => {
-    const eventTitle = inviteControls?.activeEvent?.title || 'Event Workspace';
-    const message = `You are invited to join "${eventTitle}" on Event Management.\n\nSign in with your Google account (${email}) and open this link:\n${shareUrl}`;
-    const url = `https://wa.me/?text=${encodeURIComponent(message)}`;
-    const link = document.createElement('a');
-    link.href = url;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const handleAcceptPendingInvite = async (inv: EventInviteRecord) => {
+    if (!inviteControls?.teamAccess) return;
+    setPendingActionError(null);
+    setBusyInviteCode(inv.code);
+    const res = await inviteControls.teamAccess.acceptInvite(inv);
+    setBusyInviteCode(null);
+    if (res.success) {
+      setIsSettingsModalOpen(false);
+    } else {
+      setPendingActionError(res.error || 'Could not accept invite.');
+    }
+  };
+
+  const handleDenyPendingInvite = async (inv: EventInviteRecord) => {
+    if (!inviteControls?.teamAccess) return;
+    setPendingActionError(null);
+    setBusyInviteCode(inv.code);
+    const res = await inviteControls.teamAccess.declineInvite(inv);
+    setBusyInviteCode(null);
+    if (!res.success) {
+      setPendingActionError(res.error || 'Could not deny invite.');
+    }
+  };
+
+  const handleExitGroup = async (group: JoinedEventRef) => {
+    if (!inviteControls?.teamAccess) return;
+    const wasActive = activeJoinedRef?.id === group.id;
+    setExitingGroupId(group.id);
+    await inviteControls.teamAccess.leaveJoinedEvent(group);
+    setExitingGroupId(null);
+    setConfirmExitGroupId(null);
+    if (wasActive && inviteControls.onReturnToOwnWorkspace) {
+      inviteControls.onReturnToOwnWorkspace();
+    }
   };
 
   const handleQuickAddWorker = (e: React.FormEvent) => {
@@ -217,10 +309,13 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
     profileName.trim() !== userProfile.name ||
     profileHandle.trim().replace(/^@/, '') !== userProfile.handle;
 
+  const activeEventId = inviteControls?.activeEvent?.id || '';
   const activeEventInvites = (inviteControls?.teamAccess.ownedInvites || []).filter(
-    (inv) => !inviteControls?.activeEvent || inv.eventId === inviteControls.activeEvent.id
+    (inv) => !activeEventId || inv.eventId === activeEventId
   );
-  const joinedMembers = inviteControls?.teamAccess.workspaceMembers || [];
+  const joinedMembers = (inviteControls?.teamAccess.workspaceMembers || []).filter(
+    (mem) => !activeEventId || mem.eventId === activeEventId
+  );
 
   return (
     <div
@@ -242,7 +337,7 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
                 Settings
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Account, team invites &amp; display
+                Account, groups, Gmail invites &amp; display
               </p>
             </div>
           </div>
@@ -256,7 +351,7 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
           </button>
         </div>
 
-        {/* Clean 3-Tab Switcher (Account, Team Invites, Display & Theme) */}
+        {/* 3-Tab Switcher (Account, Groups & Invites, Display & Theme) */}
         <div className="px-5 pt-2 border-b border-slate-200/70 dark:border-white/10 flex items-center gap-5 shrink-0 overflow-x-auto">
           <button
             type="button"
@@ -281,7 +376,12 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
             }`}
           >
             <UserPlus className="w-3.5 h-3.5" />
-            <span>Team Invites</span>
+            <span>Groups &amp; Invites</span>
+            {pendingInvites.length > 0 && (
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center">
+                {pendingInvites.length}
+              </span>
+            )}
           </button>
 
           <button
@@ -304,39 +404,52 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
             <div className="space-y-4">
               {isAuthenticatedUser ? (
                 <>
-                  <div className="p-4 rounded-2xl glass-inset flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`w-11 h-11 rounded-2xl ${currentUser.avatarColor} text-white font-bold text-base flex items-center justify-center shrink-0 shadow-xs`}
-                      >
-                        {currentUser.name.charAt(0).toUpperCase()}
+                  <div className="p-4 rounded-2xl glass-inset space-y-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={`w-11 h-11 rounded-2xl ${currentUser.avatarColor} text-white font-bold text-base flex items-center justify-center shrink-0 shadow-xs`}
+                        >
+                          {currentUser.name.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {currentUser.name}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            {authEmail || `@${currentUser.handle}`}
+                          </div>
+                          <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                            <Cloud className="w-3 h-3" />
+                            <span>
+                              {firebaseUser && !firebaseUser.isAnonymous
+                                ? 'Google account synced'
+                                : 'Account signed in'}
+                            </span>
+                          </div>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                          {currentUser.name}
-                        </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                          {authEmail || `@${currentUser.handle}`}
-                        </div>
-                        <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                          <Cloud className="w-3 h-3" />
-                          <span>
-                            {firebaseUser && !firebaseUser.isAnonymous
-                              ? 'Cloud Sync active'
-                              : 'Account signed in'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
 
-                    <button
-                      type="button"
-                      onClick={handleSignOut}
-                      className="px-3 py-1.5 rounded-xl glass-inset hover:bg-white/80 dark:hover:bg-white/12 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>Sign Out</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={handleSignOut}
+                        className="px-3 py-1.5 rounded-xl glass-inset hover:bg-white/80 dark:hover:bg-white/12 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Sign Out</span>
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                      <strong>Sign Out</strong> logs out of your Google account. To leave only a specific event group, open{' '}
+                      <button
+                        type="button"
+                        onClick={() => setSettingsActiveTab('invites')}
+                        className="font-semibold text-emerald-700 dark:text-emerald-400 underline cursor-pointer"
+                      >
+                        Groups &amp; Invites → Exit Group
+                      </button>
+                      .
+                    </p>
                   </div>
 
                   <form onSubmit={handleSaveProfile} className="space-y-3.5 pt-1">
@@ -436,11 +549,17 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
                         Sign in to Event Management
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                        Keep every event workspace, budget, schedule, and team invite isolated and synced securely in the cloud.
+                        Sign in with Google to receive Gmail invites and sync your event groups.
                       </p>
                     </div>
                     <ShieldCheck className="w-5 h-5 text-slate-400 dark:text-slate-500 shrink-0" />
                   </div>
+
+                  {authError && (
+                    <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                      {authError}
+                    </p>
+                  )}
 
                   <button
                     type="button"
@@ -463,42 +582,230 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
 
           {activeTab === 'invites' && (
             <div className="space-y-5">
-              {!inviteControls?.canManageAdmin ? (
-                <div className="p-4 rounded-2xl glass-inset text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Only the Event Admin can send invites or add workers. Switch back to Admin role to manage team access.
+              {/* 1. Incoming Gmail Invites — Accept or Deny */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                    <MailCheck className="w-3.5 h-3.5 text-[#1daa61]" />
+                    <span>Pending Invites</span>
+                  </h4>
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    {pendingInvites.length}
+                  </span>
                 </div>
-              ) : !inviteControls.activeEvent ? (
-                <div className="p-4 rounded-2xl glass-inset text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Create an event workspace first before inviting team members or adding workers.
-                </div>
-              ) : (
-                <>
-                  {/* 1. Gmail Invite Link Creator */}
-                  <div className="space-y-3">
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                        <Mail className="w-3.5 h-3.5 text-[#1daa61]" />
-                        <span>Invite by Gmail</span>
-                      </h4>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                        Type a Gmail address to generate a locked invite link. After they sign in with that Google account and join, they are added automatically to <strong>Teams</strong> so you can set their role.
-                      </p>
-                    </div>
 
-                    {!inviteControls.isCloudAccount ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsSettingsModalOpen(false);
-                          inviteControls.onOpenAuthModal();
-                        }}
-                        className="w-full py-2.5 px-4 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-                      >
-                        <Cloud className="w-3.5 h-3.5" />
-                        <span>Sign in with Google to create invite links</span>
-                      </button>
-                    ) : (
-                      <form onSubmit={handleCreateGmailInvite} className="space-y-2.5">
+                {pendingActionError && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 text-[11px] text-rose-700 dark:text-rose-300">
+                    {pendingActionError}
+                  </div>
+                )}
+
+                {pendingInvites.length === 0 ? (
+                  <div className="p-3 rounded-2xl glass-inset text-[11px] text-slate-500 dark:text-slate-400">
+                    No pending invites for <strong>{authEmail || 'your Gmail'}</strong>. When someone invites your Gmail ID, it appears here automatically.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {pendingInvites.map((inv) => {
+                      const isBusy = busyInviteCode === inv.code;
+                      return (
+                        <div
+                          key={inv.code}
+                          className="p-3.5 rounded-2xl bg-emerald-50/85 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 space-y-2.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                {inv.eventTitle}
+                              </div>
+                              <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                                Role: <strong className="capitalize">{inv.role}</strong> · Invited as {inv.memberName}
+                              </div>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white shrink-0">
+                              New
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleAcceptPendingInvite(inv)}
+                              className="flex-1 py-2 px-3 rounded-xl bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{isBusy ? 'Joining...' : 'Accept'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleDenyPendingInvite(inv)}
+                              className="flex-1 py-2 px-3 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-white dark:bg-white/5 hover:bg-rose-50 dark:hover:bg-rose-500/15 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                              <span>Deny</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Event Groups Switcher & WhatsApp-style Exit Group */}
+              <div className="pt-4 border-t border-slate-200/60 dark:border-white/10 space-y-2.5">
+                <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                  <span>Your Event Groups</span>
+                </h4>
+
+                {/* Own Admin Workspace */}
+                <div className="p-3 rounded-2xl glass-inset flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                      My Workspace
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Admin · Your own events
+                    </div>
+                  </div>
+                  {!activeJoinedRef ? (
+                    <span className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[10px] font-bold shrink-0">
+                      Active
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        inviteControls?.onReturnToOwnWorkspace?.();
+                        setIsSettingsModalOpen(false);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <span>Open</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Joined Shared Groups */}
+                {joinedGroups.length === 0 ? (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 px-1">
+                    You have not joined any shared event groups yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {joinedGroups.map((group) => {
+                      const isActiveGroup = activeJoinedRef?.id === group.id;
+                      const isConfirming = confirmExitGroupId === group.id;
+                      const isExiting = exitingGroupId === group.id;
+                      return (
+                        <div
+                          key={group.id}
+                          className="p-3 rounded-2xl glass-inset space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                {group.eventTitle}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 capitalize">
+                                {group.role} · {group.memberName}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isActiveGroup ? (
+                                <span className="px-2 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">
+                                  Active
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    inviteControls?.teamAccess.setActiveJoinedRef(group);
+                                    setIsSettingsModalOpen(false);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Open
+                                </button>
+                              )}
+                              {!isConfirming && (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmExitGroupId(group.id)}
+                                  className="px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <LogOut className="w-3 h-3" />
+                                  <span>Exit Group</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {isConfirming && (
+                            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <span className="text-rose-800 dark:text-rose-200">
+                                Exit this group? Your Google login stays active.
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmExitGroupId(null)}
+                                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-white/10 border border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isExiting}
+                                  onClick={() => void handleExitGroup(group)}
+                                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold disabled:opacity-50 cursor-pointer"
+                                >
+                                  {isExiting ? 'Exiting...' : 'Confirm Exit'}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Admin-Only: Send Direct Gmail Invites & Manage Members */}
+              {inviteControls?.canManageAdmin &&
+                !inviteControls.teamAccess.isJoinedSharedSession &&
+                inviteControls.activeEvent && (
+                  <div className="pt-4 border-t border-slate-200/60 dark:border-white/10 space-y-4">
+                    <div className="space-y-3">
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                          <Mail className="w-3.5 h-3.5 text-[#1daa61]" />
+                          <span>Invite by Gmail</span>
+                        </h4>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                          Enter a Gmail ID to invite them to <strong>{inviteControls.activeEvent.title}</strong> as Manager. It shows directly inside their Settings to <strong>Accept</strong> or <strong>Deny</strong>.
+                        </p>
+                      </div>
+
+                      {inviteControls.teamAccess.accessError && (
+                        <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 flex items-start justify-between gap-2 text-[11px] text-rose-700 dark:text-rose-300">
+                          <span>{inviteControls.teamAccess.accessError}</span>
+                          <button
+                            type="button"
+                            onClick={() => inviteControls.teamAccess.clearAccessError()}
+                            className="p-0.5 text-rose-500 hover:text-rose-700 cursor-pointer shrink-0"
+                            aria-label="Dismiss error"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+
+                      <form onSubmit={handleSendGmailInvite} className="space-y-2.5">
                         <div className="relative">
                           <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
@@ -507,8 +814,9 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
                             onChange={(e) => {
                               setInviteEmail(e.target.value);
                               setInviteError(null);
+                              setInviteSuccessMsg(null);
                             }}
-                            placeholder="Enter Gmail address (e.g. name@gmail.com)"
+                            placeholder="Enter Gmail ID (e.g. name@gmail.com)"
                             className="w-full pl-8 pr-3 py-2.5 text-xs glass-inset text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1daa61]/40"
                           />
                         </div>
@@ -529,233 +837,179 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
                             {inviteError}
                           </p>
                         )}
-
-                        {/* Show the invite link creation action prominently once a valid email is typed */}
-                        {isValidInviteEmail && (
-                          <button
-                            type="submit"
-                            disabled={isCreatingInvite}
-                            className="w-full py-2.5 px-4 rounded-xl bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
-                          >
-                            <Link2 className="w-3.5 h-3.5" />
-                            <span>
-                              {isCreatingInvite
-                                ? 'Generating invite link...'
-                                : `Invite ${cleanInviteEmail} as Link`}
-                            </span>
-                          </button>
+                        {inviteSuccessMsg && (
+                          <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                            {inviteSuccessMsg}
+                          </p>
                         )}
-                      </form>
-                    )}
 
-                    {/* Freshly Generated Shareable Invite Link */}
-                    {generatedInvite && (
-                      <div className="p-3.5 rounded-2xl bg-emerald-50/90 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25 space-y-2.5">
-                        <div className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
-                          Invite link ready for {generatedInvite.invite.invitedEmail}
-                        </div>
-                        <div className="p-2 rounded-lg bg-white/90 dark:bg-slate-900/60 border border-emerald-200/80 dark:border-white/10 text-[11px] font-mono text-slate-700 dark:text-slate-200 break-all select-all">
-                          {generatedInvite.shareUrl}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleCopyText(
-                                generatedInvite.shareUrl,
-                                `gen-${generatedInvite.invite.code}`
-                              )
-                            }
-                            className="flex-1 py-1.5 px-3 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            {copiedCode === `gen-${generatedInvite.invite.code}` ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Copied</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>Copy Link</span>
-                              </>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleShareWhatsApp(
-                                generatedInvite.shareUrl,
-                                generatedInvite.invite.invitedEmail
-                              )
-                            }
-                            className="py-1.5 px-3 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <Share2 className="w-3.5 h-3.5" />
-                            <span>WhatsApp</span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 2. Quick Add Worker (Name only — no account required) */}
-                  <div className="pt-4 border-t border-slate-200/60 dark:border-white/10 space-y-2.5">
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                        <Users className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Add Worker (Name only)</span>
-                      </h4>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                        Workers do not need a Google account or invite link. Add just their name to track them under Teams.
-                      </p>
-                    </div>
-                    <form onSubmit={handleQuickAddWorker} className="flex gap-2">
-                      <input
-                        type="text"
-                        maxLength={80}
-                        value={workerNameInput}
-                        onChange={(e) => setWorkerNameInput(e.target.value)}
-                        placeholder="Worker name (e.g. Karthik)"
-                        className="flex-1 px-3 py-2 text-xs glass-inset text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-                      />
-                      <button
-                        type="submit"
-                        disabled={!workerNameInput.trim()}
-                        className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white hover:bg-black dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-bold disabled:opacity-40 cursor-pointer shrink-0"
-                      >
-                        Add Worker
-                      </button>
-                    </form>
-                    {workerAddedMsg && (
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                        <span>{workerAddedMsg}</span>
                         <button
-                          type="button"
-                          onClick={() => {
-                            setIsSettingsModalOpen(false);
-                            inviteControls.onOpenTeamsChannel();
-                          }}
-                          className="font-bold underline cursor-pointer"
+                          type="submit"
+                          disabled={isCreatingInvite || !isValidInviteEmail}
+                          className="w-full py-2.5 px-4 rounded-xl bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-45 cursor-pointer"
                         >
-                          Open Teams
+                          <UserPlus className="w-3.5 h-3.5" />
+                          <span>
+                            {isCreatingInvite
+                              ? 'Sending invite...'
+                              : isValidInviteEmail
+                              ? `Send Invite to ${cleanInviteEmail}`
+                              : 'Send Gmail Invite'}
+                          </span>
                         </button>
+                      </form>
+                    </div>
+
+                    {/* Joined Members */}
+                    {joinedMembers.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          Joined Members ({joinedMembers.length})
+                        </div>
+                        {joinedMembers.map((mem) => (
+                          <div
+                            key={mem.uid}
+                            className="p-2.5 rounded-xl glass-inset flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                {mem.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                {mem.email || 'Google account'} · Manager
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!inviteControls.activeEvent) return;
+                                if (inviteControls.onRemoveJoinedMember) {
+                                  void inviteControls.onRemoveJoinedMember(
+                                    inviteControls.activeEvent.id,
+                                    mem.uid,
+                                    mem.name
+                                  );
+                                } else {
+                                  void inviteControls.teamAccess.revokeMember(
+                                    inviteControls.activeEvent.id,
+                                    mem.uid
+                                  );
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer shrink-0"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        ))}
                       </div>
                     )}
-                  </div>
 
-                  {/* 3. Sent Invite Links & Joined Members */}
-                  {(activeEventInvites.length > 0 || joinedMembers.length > 0) && (
-                    <div className="pt-4 border-t border-slate-200/60 dark:border-white/10 space-y-3">
-                      {joinedMembers.length > 0 && (
-                        <div className="space-y-1.5">
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                            Joined Accounts ({joinedMembers.length})
-                          </div>
-                          {joinedMembers.map((mem) => (
+                    {/* Sent Invites with Live Pending / Accepted / Declined Status */}
+                    {activeEventInvites.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          Sent Invites ({activeEventInvites.length})
+                        </div>
+                        {activeEventInvites.map((inv) => {
+                          const meta = getInviteStatusMeta(inv);
+                          const isDeclined = inv.status === 'declined';
+                          return (
                             <div
-                              key={mem.uid}
+                              key={inv.code}
                               className="p-2.5 rounded-xl glass-inset flex items-center justify-between gap-2"
                             >
                               <div className="min-w-0">
-                                <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                                  {mem.name}
+                                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {inv.invitedEmail || inv.memberName}
                                 </div>
-                                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                  {mem.email || 'Verified account'} · Added to Teams
+                                <div className="mt-0.5 flex items-center gap-1.5">
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${meta.className}`}
+                                  >
+                                    {meta.label}
+                                  </span>
+                                  <span className="text-[10px] text-slate-500 dark:text-slate-400 capitalize truncate">
+                                    {inv.memberName}
+                                  </span>
                                 </div>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (inviteControls.activeEvent) {
-                                    void inviteControls.teamAccess.revokeMember(
-                                      inviteControls.activeEvent.id,
-                                      mem.uid
-                                    );
+                              <div className="flex items-center gap-1 shrink-0">
+                                {isDeclined && (
+                                  <button
+                                    type="button"
+                                    disabled={busyInviteCode === inv.code}
+                                    onClick={() => void handleReinviteDeclined(inv)}
+                                    title="Re-invite user"
+                                    className="px-2 py-1 rounded-lg text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  >
+                                    <RefreshCw className="w-3 h-3" />
+                                    <span>Re-invite</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  title="Delete invite"
+                                  onClick={() =>
+                                    void inviteControls.teamAccess.deleteInvite(inv)
                                   }
-                                }}
-                                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer shrink-0"
-                              >
-                                Remove
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {activeEventInvites.length > 0 && (
-                        <div className="space-y-1.5">
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                            Sent Invites ({activeEventInvites.length})
-                          </div>
-                          {activeEventInvites.map((inv) => {
-                            const linkUrl = `${window.location.origin}/?join=${encodeURIComponent(
-                              inv.code
-                            )}`;
-                            return (
-                              <div
-                                key={inv.code}
-                                className="p-2.5 rounded-xl glass-inset flex items-center justify-between gap-2"
-                              >
-                                <div className="min-w-0">
-                                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                    {inv.invitedEmail || inv.memberName}
-                                  </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                                    {inv.claimedByUid
-                                      ? 'Joined'
-                                      : inv.active
-                                      ? 'Pending link'
-                                      : 'Revoked'}
-                                    {' · '}
-                                    <span className="font-mono">{inv.code}</span>
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    title="Copy invite link"
-                                    onClick={() => void handleCopyText(linkUrl, inv.code)}
-                                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer"
-                                  >
-                                    {copiedCode === inv.code ? (
-                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                    ) : (
-                                      <Copy className="w-3.5 h-3.5" />
-                                    )}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title={inv.active ? 'Disable link' : 'Reactivate link'}
-                                    onClick={() =>
-                                      void inviteControls.teamAccess.toggleInviteActive(inv)
-                                    }
-                                    className={`p-1.5 rounded-lg hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer ${
-                                      inv.active ? 'text-emerald-600' : 'text-slate-400'
-                                    }`}
-                                  >
-                                    <Power className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title="Delete invite"
-                                    onClick={() =>
-                                      void inviteControls.teamAccess.deleteInvite(inv)
-                                    }
-                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
                               </div>
-                            );
-                          })}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Quick Add Worker (Name only — no account required) */}
+                    <div className="pt-3 border-t border-slate-200/60 dark:border-white/10 space-y-2.5">
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                          <Users className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Add Worker (Name only)</span>
+                        </h4>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Workers do not need a Google account. Track their names directly under Teams.
+                        </p>
+                      </div>
+                      <form onSubmit={handleQuickAddWorker} className="flex gap-2">
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={workerNameInput}
+                          onChange={(e) => setWorkerNameInput(e.target.value)}
+                          placeholder="Worker name (e.g. Karthik)"
+                          className="flex-1 px-3 py-2 text-xs glass-inset text-slate-900 dark:text-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!workerNameInput.trim()}
+                          className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white hover:bg-black dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-bold disabled:opacity-40 cursor-pointer shrink-0"
+                        >
+                          Add Worker
+                        </button>
+                      </form>
+                      {workerAddedMsg && (
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                          <span>{workerAddedMsg}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsSettingsModalOpen(false);
+                              inviteControls.onOpenTeamsChannel();
+                            }}
+                            className="font-bold underline cursor-pointer"
+                          >
+                            Open Teams
+                          </button>
                         </div>
                       )}
                     </div>
-                  )}
-                </>
-              )}
+                  </div>
+                )}
             </div>
           )}
 

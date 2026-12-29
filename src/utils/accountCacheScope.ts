@@ -22,9 +22,6 @@ const SCOPED_KEY_PREFIXES = [
   'wesphere_event_device_role_v1:',
   'wesphere_event_device_member_v1:',
   'wesphere_event_admin_pin_v1:',
-  'wesphere_flow_maps_v2:',
-  'wesphere_flow_version_v2:',
-  'wesphere_flow_history_v2:',
 ];
 
 export function getScopedStorageKey(baseKey: string, uid?: string | null): string {

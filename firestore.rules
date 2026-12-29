@@ -44,7 +44,8 @@ service cloud.firestore {
       return isAuthenticated() &&
         request.auth.token.email_verified == true &&
         request.auth.token.email is string &&
-        request.auth.token.email == email;
+        email is string &&
+        request.auth.token.email.lower() == email.lower();
     }
 
     function isCreator() {
@@ -290,7 +291,8 @@ service cloud.firestore {
         inviteCode.size() <= 32 &&
         data.keys().hasOnly([
           'code', 'ownerId', 'eventId', 'eventTitle', 'role', 'memberName',
-          'invitedEmail', 'active', 'createdAt', 'claimedByUid', 'claimedAt'
+          'invitedEmail', 'active', 'status', 'createdAt', 'claimedByUid',
+          'claimedAt', 'declinedAt'
         ]) &&
         data.keys().hasAll(['code', 'ownerId', 'eventId', 'eventTitle', 'role', 'memberName', 'active']) &&
         data.code == inviteCode &&
@@ -301,9 +303,11 @@ service cloud.firestore {
         isValidString(data.memberName, 1, 120) &&
         isValidOptionalString(data, 'invitedEmail', 0, 200) &&
         data.active is bool &&
+        (!('status' in data) || data.status in ['pending', 'accepted', 'declined']) &&
         isValidOptionalString(data, 'createdAt', 0, 60) &&
         isValidOptionalString(data, 'claimedByUid', 0, 128) &&
-        isValidOptionalString(data, 'claimedAt', 0, 60);
+        isValidOptionalString(data, 'claimedAt', 0, 60) &&
+        isValidOptionalString(data, 'declinedAt', 0, 60);
     }
 
     function isValidJoinedEventRef(data, joinId) {
@@ -368,8 +372,7 @@ service cloud.firestore {
             isAdmin() ||
             (isWorkspaceManager(userId, eventId) &&
               request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'tasks', 'assignedTasks', 'projects',
-                'sessions', 'chatNotes', 'teamMembers', 'activityLogs', 'updatedAt'
+                'tasks', 'chatNotes', 'activityLogs', 'updatedAt'
               ]))
           );
         allow delete: if isValidId(eventId) && (isOwner(userId) || isAdmin());
@@ -525,8 +528,22 @@ service cloud.firestore {
               resource.data.invitedEmail == '' ||
               isVerifiedEmail(resource.data.invitedEmail)
             ) &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedByUid', 'claimedAt']) &&
-            request.resource.data.claimedByUid == request.auth.uid
+            (
+              (
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedByUid', 'claimedAt', 'active', 'status']) &&
+                request.resource.data.claimedByUid == request.auth.uid &&
+                request.resource.data.active == false &&
+                (!('status' in request.resource.data) || request.resource.data.status == 'accepted')
+              ) ||
+              (
+                'invitedEmail' in resource.data &&
+                resource.data.invitedEmail != '' &&
+                isVerifiedEmail(resource.data.invitedEmail) &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'status', 'declinedAt']) &&
+                request.resource.data.active == false &&
+                request.resource.data.status == 'declined'
+              )
+            )
           )
         );
       allow delete: if isAuthenticated() &&

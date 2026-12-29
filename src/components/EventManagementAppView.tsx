@@ -46,12 +46,10 @@ import {
   Upload,
   Unlink,
   Palette,
+  Bell,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import {
-  clearLegacyUnscopedCaches,
-  getScopedStorageKey,
-} from '../utils/accountCacheScope';
+import { getScopedStorageKey } from '../utils/accountCacheScope';
 import { useEventWorkspaceSync } from '../hooks/useEventWorkspaceSync';
 import {
   useEventTeamAccess,
@@ -79,1184 +77,91 @@ import {
 import { FloatingPillNav } from './FloatingPillNav';
 import { PWAInstallButton } from './PWAInstallButton';
 
-export type EventCategory =
-  | 'Wedding'
-  | 'Conference'
-  | 'Reception'
-  | 'Corporate'
-  | 'Concert & Show'
-  | 'Workshop';
+import type {
+  BottomNavTab,
+  ChatNoteEntry,
+  ChecklistTimePreset,
+  EventActivityAction,
+  EventActivityLogEntry,
+  EventAssignedTaskItem,
+  EventBudgetItem,
+  EventCategory,
+  EventChannelId,
+  EventGarageToolHealth,
+  EventGarageToolItem,
+  EventGuestAttendee,
+  EventProjectItem,
+  EventScheduleSession,
+  EventShippingStatus,
+  EventStatus,
+  EventTaskItem,
+  EventTeamMemberItem,
+  EventToolRequestItem,
+  EventToolRequestLineItem,
+  EventToolRequestStatus,
+  EventVenueItem,
+  GaragePermission,
+  ManagedEventItem,
+  SubEventItem,
+} from '../types/eventManagement';
+import {
+  DEFAULT_ASSIGNED_TASKS,
+  DEFAULT_EVENT_PROJECTS,
+  DEFAULT_GARAGE_TOOLS,
+  DEFAULT_MANAGED_EVENTS,
+  DEFAULT_TEAM_CATEGORIES,
+  DEFAULT_TEAM_MEMBERS,
+} from '../data/eventManagementDefaults';
+import {
+  GARAGE_HEALTH_OPTIONS,
+  MAX_EVENT_ACTIVITY_LOGS,
+  computeDeadlineIso,
+  formatActivityTimestamp,
+  formatDeadlineDisplay,
+  getGarageHealthMeta,
+  getGarageToolCounts,
+  getTaskDeadlineStatus,
+  loadManagedEvents,
+  normalizeManagedEvents,
+  saveManagedEvents,
+  toDatetimeLocalValue,
+} from '../utils/eventManagementHelpers';
 
-export type EventStatus = 'Upcoming' | 'Live' | 'Completed' | 'Draft';
-
-export interface EventScheduleSession {
-  id: string;
-  time: string;
-  endTime: string;
-  title: string;
-  owner: string;
-  location: string;
-  date: string;
-}
-
-export interface EventGuestAttendee {
-  id: string;
-  name: string;
-  phone: string;
-  email: string;
-  group: string;
-  rsvpStatus: 'Confirmed' | 'Pending' | 'Declined';
-  guestsCount: number;
-  checkedIn: boolean;
-  checkedInAt?: string;
-  ticketCode: string;
-}
-
-export interface EventBudgetItem {
-  id: string;
-  item: string;
-  category:
-    | 'Venue'
-    | 'Catering'
-    | 'Decor & Lighting'
-    | 'Photography'
-    | 'Music & Entertainment'
-    | 'Logistics';
-  vendorName: string;
-  vendorPhone: string;
-  amount: number;
-  paidAmount: number;
-  status: 'Paid' | 'Advance Paid' | 'Pending';
-}
-
-export type ChecklistTimePreset =
-  | ''
-  | '15m'
-  | '30m'
-  | '60m'
-  | '120m'
-  | '240m'
-  | 'custom';
-
-export interface EventTaskItem {
-  id: string;
-  title: string;
-  assignee: string;
-  assigneeRole?: string;
-  projectId?: string;
-  projectName?: string;
-  dueTime: string;
-  deadlineAt?: string;
-  completed: boolean;
-  category: string;
-}
-
-const formatDurationShort = (ms: number): string => {
-  const totalMinutes = Math.max(1, Math.floor(ms / 60_000));
-  if (totalMinutes < 60) return `${totalMinutes}m`;
-  const hours = Math.floor(totalMinutes / 60);
-  const mins = totalMinutes % 60;
-  if (hours < 24) return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
-  const days = Math.floor(hours / 24);
-  const remHours = hours % 24;
-  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+export type {
+  BottomNavTab,
+  ChatNoteEntry,
+  ChecklistTimePreset,
+  EventActivityAction,
+  EventActivityLogEntry,
+  EventAssignedTaskItem,
+  EventBudgetItem,
+  EventCategory,
+  EventChannelId,
+  EventGarageToolHealth,
+  EventGarageToolItem,
+  EventGuestAttendee,
+  EventProjectItem,
+  EventScheduleSession,
+  EventShippingStatus,
+  EventStatus,
+  EventTaskItem,
+  EventTeamMemberItem,
+  EventToolRequestItem,
+  EventToolRequestLineItem,
+  EventToolRequestStatus,
+  EventVenueItem,
+  GaragePermission,
+  ManagedEventItem,
+  SubEventItem,
 };
 
-const formatDeadlineDisplay = (iso: string): string => {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return 'Scheduled';
-  const now = new Date();
-  const isToday =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
-  const timeStr = date.toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-  if (isToday) return `Today, ${timeStr}`;
-  const dateStr = date.toLocaleDateString([], {
-    month: 'short',
-    day: 'numeric',
-  });
-  return `${dateStr}, ${timeStr}`;
+export {
+  GARAGE_HEALTH_OPTIONS,
+  getGarageToolCounts,
+  normalizeManagedEvents,
+  loadManagedEvents,
+  saveManagedEvents,
 };
-
-const toDatetimeLocalValue = (iso?: string): string => {
-  if (!iso) return '';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
-    date.getDate()
-  )}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-};
-
-const computeDeadlineIso = (
-  preset: ChecklistTimePreset,
-  customLocalValue: string
-): string | undefined => {
-  if (!preset) return undefined;
-  if (preset === 'custom') {
-    if (!customLocalValue) return undefined;
-    const parsed = new Date(customLocalValue);
-    return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
-  }
-  const minutesMap: Record<Exclude<ChecklistTimePreset, '' | 'custom'>, number> =
-    {
-      '15m': 15,
-      '30m': 30,
-      '60m': 60,
-      '120m': 120,
-      '240m': 240,
-    };
-  return new Date(Date.now() + minutesMap[preset] * 60_000).toISOString();
-};
-
-const getTaskDeadlineStatus = (
-  task: EventTaskItem,
-  nowMs: number
-): {
-  hasDeadline: boolean;
-  isOverdue: boolean;
-  isDueSoon: boolean;
-  overdueMs: number;
-  remainingMs: number;
-  label: string;
-} => {
-  if (!task.deadlineAt) {
-    return {
-      hasDeadline: false,
-      isOverdue: false,
-      isDueSoon: false,
-      overdueMs: 0,
-      remainingMs: 0,
-      label: '',
-    };
-  }
-  const deadlineMs = Date.parse(task.deadlineAt);
-  if (Number.isNaN(deadlineMs)) {
-    return {
-      hasDeadline: false,
-      isOverdue: false,
-      isDueSoon: false,
-      overdueMs: 0,
-      remainingMs: 0,
-      label: '',
-    };
-  }
-  if (task.completed) {
-    return {
-      hasDeadline: true,
-      isOverdue: false,
-      isDueSoon: false,
-      overdueMs: 0,
-      remainingMs: 0,
-      label: formatDeadlineDisplay(task.deadlineAt),
-    };
-  }
-  const diff = deadlineMs - nowMs;
-  if (diff <= 0) {
-    const overdueMs = Math.abs(diff);
-    return {
-      hasDeadline: true,
-      isOverdue: true,
-      isDueSoon: false,
-      overdueMs,
-      remainingMs: 0,
-      label: `Overdue by ${formatDurationShort(overdueMs)}`,
-    };
-  }
-  return {
-    hasDeadline: true,
-    isOverdue: false,
-    isDueSoon: diff <= 60 * 60_000,
-    overdueMs: 0,
-    remainingMs: diff,
-    label: `Due in ${formatDurationShort(diff)}`,
-  };
-};
-
-export interface EventAssignedTaskItem {
-  id: string;
-  title: string;
-  assignee: string;
-  priority: 'High' | 'Medium' | 'Low';
-  status: 'To Do' | 'In Progress' | 'Done';
-  dueDate: string;
-}
-
-export type EventShippingStatus = 'preparing' | 'ready' | 'shipped';
-
-export interface EventProjectItem {
-  id: string;
-  name: string;
-  lead: string;
-  manager?: string;
-  managerUid?: string;
-  workers?: string[];
-  status: 'Active' | 'Planning' | 'Completed';
-  shippingStatus?: EventShippingStatus;
-  progress: number;
-  deadline: string;
-  summary: string;
-}
-
-export type GaragePermission = 'view' | 'tools';
-
-export interface EventTeamMemberItem {
-  id: string;
-  name: string;
-  role: string;
-  category: string;
-  department: string;
-  phone: string;
-  availability: 'On Site' | 'Available' | 'Busy';
-  memberUid?: string;
-  email?: string;
-  garagePermission?: GaragePermission;
-}
-
-export interface EventVenueItem {
-  id: string;
-  name: string;
-  city: string;
-  address: string;
-  capacity: number;
-  bookedDate: string;
-  contactPerson: string;
-  contactPhone: string;
-  rentalCost: number;
-  status: 'Confirmed' | 'Shortlisted' | 'Visited';
-  isPrimary?: boolean;
-}
-
-export interface SubEventItem {
-  id: string;
-  title: string;
-  eventType: string;
-  clientName?: string;
-  date: string;
-  startTime: string;
-  time: string;
-  venueName: string;
-  placeAddress?: string;
-  expectedGuests: number;
-  totalAmount?: number;
-  advancePaid?: number;
-  status: 'Confirmed' | 'Planning' | 'Completed';
-  notes: string;
-  movedToProjectId?: string;
-  googleCalendarEventId?: string;
-  googleCalendarHtmlLink?: string;
-}
-
-export interface ChatNoteEntry {
-  id: string;
-  channel: EventChannelId;
-  text: string;
-  timestamp: string;
-}
-
-export type EventActivityAction =
-  | 'assigned'
-  | 'completed'
-  | 'reopened'
-  | 'created'
-  | 'updated'
-  | 'status'
-  | 'deleted';
-
-export interface EventActivityLogEntry {
-  id: string;
-  timestamp: string;
-  actorRole: EventAccessRole;
-  actorName: string;
-  channel: EventChannelId;
-  action: EventActivityAction;
-  title: string;
-  detail?: string;
-}
-
-const MAX_EVENT_ACTIVITY_LOGS = 200;
-
-const formatActivityTimestamp = (iso: string, nowMs: number): string => {
-  const ts = Date.parse(iso);
-  if (Number.isNaN(ts)) return iso || 'Recently';
-  const diffSec = Math.floor((nowMs - ts) / 1000);
-  if (diffSec < 60) return 'Just now';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-
-  const date = new Date(ts);
-  const now = new Date(nowMs);
-  const timeStr = date.toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-
-  const isSameDay =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
-  if (isSameDay) return `Today · ${timeStr}`;
-
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  const isYesterday =
-    date.getFullYear() === yesterday.getFullYear() &&
-    date.getMonth() === yesterday.getMonth() &&
-    date.getDate() === yesterday.getDate();
-  if (isYesterday) return `Yesterday · ${timeStr}`;
-
-  const shortDate = date.toLocaleDateString([], {
-    month: 'short',
-    day: 'numeric',
-  });
-  return `${shortDate} · ${timeStr}`;
-};
-
-export type EventGarageToolHealth =
-  | 'Good'
-  | 'Need Service'
-  | 'Dirty'
-  | 'Broken';
-
-export const GARAGE_HEALTH_OPTIONS: EventGarageToolHealth[] = [
-  'Good',
-  'Need Service',
-  'Dirty',
-  'Broken',
-];
-
-export interface EventGarageToolItem {
-  id: string;
-  name: string;
-  category: string;
-  quantity: number;
-  inUseCount?: number;
-  status: 'Available' | 'In Use';
-  health?: EventGarageToolHealth;
-}
-
-export interface EventToolRequestLineItem {
-  toolId: string;
-  toolName: string;
-  quantity: number;
-  category?: string;
-}
-
-export type EventToolRequestStatus = 'pending' | 'approved' | 'rejected' | 'returned';
-
-export interface EventToolRequestItem {
-  id: string;
-  projectId: string;
-  projectName: string;
-  requestedByUid: string;
-  requestedByName: string;
-  status: EventToolRequestStatus;
-  items: EventToolRequestLineItem[];
-  note?: string;
-  createdAt: string;
-  updatedAt?: string;
-  decidedAt?: string;
-  decidedBy?: string;
-  returnedAt?: string;
-}
-
-export function getGarageToolCounts(tool: EventGarageToolItem): {
-  total: number;
-  inUse: number;
-  available: number;
-} {
-  const total = Math.max(1, Math.floor(Number(tool.quantity) || 1));
-  const rawInUse =
-    typeof tool.inUseCount === 'number'
-      ? Math.floor(tool.inUseCount)
-      : tool.status === 'In Use'
-      ? total
-      : 0;
-  const inUse = Math.max(0, Math.min(total, rawInUse));
-  return { total, inUse, available: total - inUse };
-}
-
-const getGarageHealthMeta = (
-  health: EventGarageToolHealth
-): { textClass: string; selectClass: string; barClass: string } => {
-  switch (health) {
-    case 'Broken':
-      return {
-        textClass: 'text-rose-700',
-        selectClass: 'border-rose-200 bg-rose-50/70 text-rose-800',
-        barClass: 'bg-rose-500',
-      };
-    case 'Need Service':
-      return {
-        textClass: 'text-amber-700',
-        selectClass: 'border-amber-200 bg-amber-50/70 text-amber-800',
-        barClass: 'bg-amber-500',
-      };
-    case 'Dirty':
-      return {
-        textClass: 'text-orange-700',
-        selectClass: 'border-orange-200 bg-orange-50/70 text-orange-800',
-        barClass: 'bg-orange-400',
-      };
-    case 'Good':
-    default:
-      return {
-        textClass: 'text-emerald-700',
-        selectClass: 'border-slate-200 bg-white text-slate-700',
-        barClass: 'bg-[#1daa61]',
-      };
-  }
-};
-
-export interface ManagedEventItem {
-  id: string;
-  title: string;
-  subtitle: string;
-  category: EventCategory;
-  status: EventStatus;
-  date: string;
-  startTime: string;
-  endTime: string;
-  venueName: string;
-  addressOrLink: string;
-  organizer: string;
-  totalCapacity: number;
-  totalBudgetLimit: number;
-  sessions: EventScheduleSession[];
-  guests: EventGuestAttendee[];
-  budgetItems: EventBudgetItem[];
-  tasks: EventTaskItem[];
-  assignedTasks?: EventAssignedTaskItem[];
-  projects?: EventProjectItem[];
-  teamMembers?: EventTeamMemberItem[];
-  teamCategories?: string[];
-  garageTools?: EventGarageToolItem[];
-  venues: EventVenueItem[];
-  subEvents: SubEventItem[];
-  chatNotes: ChatNoteEntry[];
-  activityLogs?: EventActivityLogEntry[];
-  toolRequests?: EventToolRequestItem[];
-  createdAt: string;
-}
-
-export type EventChannelId =
-  | 'dashboard'
-  | 'checklist'
-  | 'tasks'
-  | 'projects'
-  | 'teams'
-  | 'garage'
-  | 'calendar'
-  | 'upcoming-events'
-  | 'guests'
-  | 'budget'
-  | 'venues';
-
-type BottomNavTab = 'chats' | 'updates' | 'communities' | 'calls';
-
-const EVENT_MANAGEMENT_STORAGE_KEY = 'wesphere_event_management_v3';
-
-const DEFAULT_ASSIGNED_TASKS: EventAssignedTaskItem[] = [
-  {
-    id: 'at-1',
-    title: 'Coordinate Royal Hall stage floral installation & mandap setup',
-    assignee: 'Aarav Mehta',
-    priority: 'High',
-    status: 'In Progress',
-    dueDate: 'Dec 19 · 6:00 PM',
-  },
-  {
-    id: 'at-2',
-    title: 'Verify VIP table seating cards & welcome hostess briefing',
-    assignee: 'Priya Sharma',
-    priority: 'High',
-    status: 'In Progress',
-    dueDate: 'Dec 19 · 8:00 PM',
-  },
-  {
-    id: 'at-3',
-    title: 'Inspect valet parking lanes & security gate passes',
-    assignee: 'Rohan Verma',
-    priority: 'Medium',
-    status: 'To Do',
-    dueDate: 'Dec 20 · 7:30 AM',
-  },
-  {
-    id: 'at-4',
-    title: 'Test wireless microphones, LED wall & live stream audio',
-    assignee: 'Vikram Nair',
-    priority: 'High',
-    status: 'Done',
-    dueDate: 'Dec 19 · 4:00 PM',
-  },
-  {
-    id: 'at-5',
-    title: 'Confirm bridal suite refreshments & makeup room lighting',
-    assignee: 'Ananya Rao',
-    priority: 'Medium',
-    status: 'Done',
-    dueDate: 'Dec 19 · 2:00 PM',
-  },
-];
-
-const DEFAULT_EVENT_PROJECTS: EventProjectItem[] = [
-  {
-    id: 'prj-1',
-    name: 'Royal Hall Main Stage & Floral Architecture',
-    lead: 'Aarav Mehta',
-    manager: 'Aarav Mehta',
-    workers: ['Vikram Nair', 'Ananya Rao'],
-    status: 'Active',
-    progress: 85,
-    deadline: 'Dec 19',
-    summary: 'Mandap structure, chandelier trusses, and fresh floral entry walkway',
-  },
-  {
-    id: 'prj-2',
-    name: 'Banquet Catering & Live Counters Operation',
-    lead: 'Priya Sharma',
-    manager: 'Priya Sharma',
-    workers: ['Ananya Rao', 'Rohan Verma'],
-    status: 'Active',
-    progress: 90,
-    deadline: 'Dec 20',
-    summary: 'Welcome drinks, 5 live counters, main dining buffet & VIP service',
-  },
-  {
-    id: 'prj-3',
-    name: 'Guest Hospitality, Hotel Transfers & QR Check-In',
-    lead: 'Karan Kapoor',
-    manager: 'Karan Kapoor',
-    workers: ['Rohan Verma'],
-    status: 'Active',
-    progress: 75,
-    deadline: 'Dec 20',
-    summary: 'Airport pickups, hotel room hampers & front-gate QR badge scanning',
-  },
-  {
-    id: 'prj-4',
-    name: 'Sangeet Night AV, Sound & Choreography Cues',
-    lead: 'Aarav Mehta',
-    manager: 'Aarav Mehta',
-    workers: ['Vikram Nair'],
-    status: 'Planning',
-    progress: 65,
-    deadline: 'Dec 20',
-    summary: '4K LED backdrop animations, family track playlist & stage lighting',
-  },
-];
-
-const DEFAULT_TEAM_CATEGORIES: string[] = ['Managers', 'Workers'];
-
-const DEFAULT_TEAM_MEMBERS: EventTeamMemberItem[] = [
-  {
-    id: 'tm-1',
-    name: 'Aarav Mehta',
-    role: 'Lead Event Director',
-    category: 'Managers',
-    department: 'Production & Decor',
-    phone: '+91 98201 11220',
-    availability: 'On Site',
-  },
-  {
-    id: 'tm-2',
-    name: 'Priya Sharma',
-    role: 'F&B & Catering Manager',
-    category: 'Managers',
-    department: 'Hospitality',
-    phone: '+91 98201 33441',
-    availability: 'On Site',
-  },
-  {
-    id: 'tm-6',
-    name: 'Karan Kapoor',
-    role: 'Transport & Fleet Manager',
-    category: 'Managers',
-    department: 'Logistics',
-    phone: '+91 98111 22335',
-    availability: 'On Site',
-  },
-  {
-    id: 'tm-3',
-    name: 'Rohan Verma',
-    role: 'Front Desk QR Check-In Worker',
-    category: 'Workers',
-    department: 'Guest Relations',
-    phone: '+91 98201 55662',
-    availability: 'On Site',
-  },
-  {
-    id: 'tm-4',
-    name: 'Vikram Nair',
-    role: 'Stage & Sound Rigging Technician',
-    category: 'Workers',
-    department: 'Technical',
-    phone: '+91 98201 77883',
-    availability: 'On Site',
-  },
-  {
-    id: 'tm-5',
-    name: 'Ananya Rao',
-    role: 'Hospitality & Suite Setup Worker',
-    category: 'Workers',
-    department: 'Hospitality',
-    phone: '+91 98201 99004',
-    availability: 'Available',
-  },
-];
-
-const DEFAULT_GARAGE_TOOLS: EventGarageToolItem[] = [
-  {
-    id: 'gt-1',
-    name: 'JBL Line Array Speakers & Digital Audio Mixer',
-    category: 'Sound & AV',
-    quantity: 4,
-    status: 'Available',
-    health: 'Good',
-  },
-  {
-    id: 'gt-2',
-    name: '65kVA Silent Diesel Power Generator & Cable Reels',
-    category: 'Power & Electrical',
-    quantity: 2,
-    status: 'In Use',
-    health: 'Need Service',
-  },
-  {
-    id: 'gt-3',
-    name: 'Aluminum Truss Ladders & Stage Rigging Tool Kit',
-    category: 'Stage & Decor',
-    quantity: 6,
-    status: 'Available',
-    health: 'Dirty',
-  },
-  {
-    id: 'gt-4',
-    name: 'Handheld QR Gate Check-In Scanners',
-    category: 'Check-In Gear',
-    quantity: 8,
-    status: 'Available',
-    health: 'Good',
-  },
-  {
-    id: 'gt-5',
-    name: 'Warm White LED Par Lights & DMX Controller',
-    category: 'Lighting',
-    quantity: 24,
-    status: 'In Use',
-    health: 'Good',
-  },
-  {
-    id: 'gt-6',
-    name: 'Two-Way Walkie-Talkie Radio Headsets',
-    category: 'Crew Comms',
-    quantity: 12,
-    status: 'Available',
-    health: 'Good',
-  },
-];
-
-const DEFAULT_MANAGED_EVENTS: ManagedEventItem[] = [
-  {
-    id: 'evt-royal-wedding-2026',
-    title: 'Wedding Event · Royal Hall Celebration',
-    subtitle: 'All tasks on track for Saturday · Grand Wedding & Reception Suite',
-    category: 'Wedding',
-    status: 'Upcoming',
-    date: '2026-12-20',
-    startTime: '09:00',
-    endTime: '23:00',
-    venueName: 'Royal Hall',
-    addressOrLink: 'Royal Heritage Palace Grounds, MG Road',
-    organizer: 'Event Operations Team',
-    totalCapacity: 250,
-    totalBudgetLimit: 60000,
-    createdAt: '2026-12-01',
-    assignedTasks: DEFAULT_ASSIGNED_TASKS,
-    projects: DEFAULT_EVENT_PROJECTS,
-    teamMembers: DEFAULT_TEAM_MEMBERS,
-    teamCategories: DEFAULT_TEAM_CATEGORIES,
-    garageTools: DEFAULT_GARAGE_TOOLS,
-    tasks: [
-      {
-        id: 't-1',
-        title: 'Confirm Royal Hall main stage floral arch & backdrop',
-        assignee: 'Aarav',
-        dueTime: 'Today · 10:00 AM',
-        completed: true,
-        category: 'Decor',
-      },
-      {
-        id: 't-2',
-        title: 'Finalize banquet menu tasting & welcome drinks counter',
-        assignee: 'Priya',
-        dueTime: 'Today · 11:30 AM',
-        completed: true,
-        category: 'Catering',
-      },
-      {
-        id: 't-3',
-        title: 'Send WhatsApp digital QR passes to confirmed guests',
-        assignee: 'Rohan',
-        dueTime: 'Today · 01:00 PM',
-        completed: true,
-        category: 'Guests',
-      },
-      {
-        id: 't-4',
-        title: 'Verify sound system & wireless microphones at Royal Hall',
-        assignee: 'Vikram',
-        dueTime: 'Today · 02:30 PM',
-        completed: true,
-        category: 'AV & Music',
-      },
-      {
-        id: 't-5',
-        title: 'Book VIP guest airport pickup vehicles & hotel check-in',
-        assignee: 'Karan',
-        dueTime: 'Today · 03:15 PM',
-        completed: true,
-        category: 'Logistics',
-      },
-      {
-        id: 't-6',
-        title: 'Approve wedding photography & drone shot list',
-        assignee: 'Meera',
-        dueTime: 'Today · 04:00 PM',
-        completed: true,
-        category: 'Photography',
-      },
-      {
-        id: 't-7',
-        title: 'Arrange welcome gift hampers in guest suites',
-        assignee: 'Ananya',
-        dueTime: 'Today · 04:45 PM',
-        completed: true,
-        category: 'Hospitality',
-      },
-      {
-        id: 't-8',
-        title: 'Confirm bridal makeup artist & dressing room lighting',
-        assignee: 'Neha',
-        dueTime: 'Today · 05:30 PM',
-        completed: true,
-        category: 'Styling',
-      },
-      {
-        id: 't-9',
-        title: 'Check power generator backup & valet parking signs',
-        assignee: 'Arjun',
-        dueTime: 'Today · 06:00 PM',
-        completed: true,
-        category: 'Venue',
-      },
-      {
-        id: 't-10',
-        title: 'Print VIP table numbers & seating chart boards',
-        assignee: 'Priya',
-        dueTime: 'Today · 06:30 PM',
-        completed: true,
-        category: 'Decor',
-      },
-      {
-        id: 't-11',
-        title: 'Settle catering 2nd milestone payment receipt',
-        assignee: 'Aarav',
-        dueTime: 'Today · 07:00 PM',
-        completed: true,
-        category: 'Budget',
-      },
-      {
-        id: 't-12',
-        title: 'Brief security & front-desk QR check-in volunteers',
-        assignee: 'Rohan',
-        dueTime: 'Today · 08:00 PM',
-        completed: true,
-        category: 'Operations',
-      },
-      {
-        id: 't-13',
-        title: 'Final stage lighting walkthrough with Royal Hall manager',
-        assignee: 'Vikram',
-        dueTime: 'Tomorrow · 11:00 AM',
-        completed: false,
-        category: 'AV & Music',
-      },
-      {
-        id: 't-14',
-        title: 'Follow up with 12 pending RSVP guests for seating count',
-        assignee: 'Ananya',
-        dueTime: 'Tomorrow · 02:00 PM',
-        completed: false,
-        category: 'Guests',
-      },
-      {
-        id: 't-15',
-        title: 'Collect live band playlist & ceremony entry cues',
-        assignee: 'Meera',
-        dueTime: 'Tomorrow · 05:00 PM',
-        completed: false,
-        category: 'Entertainment',
-      },
-    ],
-    sessions: [
-      {
-        id: 'cal-1',
-        time: '10:30',
-        endTime: '11:30',
-        title: 'Venue Walkthrough & Decor Alignment at Royal Hall',
-        owner: 'Aarav & Decor Team',
-        location: 'Royal Hall Main Ballroom',
-        date: '2026-12-19',
-      },
-      {
-        id: 'cal-2',
-        time: '14:00',
-        endTime: '15:00',
-        title: 'Catering & Live Counters Setup Inspection',
-        owner: 'Chef Kabir & Priya',
-        location: 'Royal Lawn Dining Pavilion',
-        date: '2026-12-19',
-      },
-      {
-        id: 'cal-3',
-        time: '17:00',
-        endTime: '18:00',
-        title: 'Team sync scheduled for 5PM',
-        owner: 'All Event Leads & Coordinators',
-        location: 'Royal Hall Control Room / Video Call',
-        date: '2026-12-19',
-      },
-      {
-        id: 'cal-4',
-        time: '19:30',
-        endTime: '21:00',
-        title: 'Soundcheck & Stage Rehearsal',
-        owner: 'DJ & AV Production Crew',
-        location: 'Main Stage',
-        date: '2026-12-19',
-      },
-    ],
-    subEvents: [
-      {
-        id: 'sub-1',
-        title: 'Wedding event - Morning Haldi & Welcome Brunch',
-        eventType: 'Wedding Event · Tomorrow (1 of 3)',
-        clientName: 'Suresh & Meena Sharma',
-        date: '2026-12-20',
-        startTime: '10:00',
-        time: '10:00 AM',
-        venueName: 'Royal Courtyard Garden',
-        placeAddress: 'East Wing Lawn, Royal Palace Grounds',
-        expectedGuests: 110,
-        totalAmount: 45000,
-        advancePaid: 15000,
-        status: 'Confirmed',
-        notes: 'Yellow marigold theme, live dhol & brunch counters ready',
-      },
-      {
-        id: 'sub-2',
-        title: 'Wedding event - Grand Muhurtham & Varmala Ceremony',
-        eventType: 'Wedding Event · Tomorrow (2 of 3)',
-        clientName: 'Suresh & Meena Sharma',
-        date: '2026-12-20',
-        startTime: '16:30',
-        time: '04:30 PM',
-        venueName: 'Royal Hall Mandap',
-        placeAddress: 'Main Heritage Ballroom, Gate 2',
-        expectedGuests: 140,
-        totalAmount: 85000,
-        advancePaid: 35000,
-        status: 'Confirmed',
-        notes: 'Classical instrumental ensemble & floral petal shower',
-      },
-      {
-        id: 'sub-3',
-        title: 'Wedding event - Gala Reception & Sangeet Night',
-        eventType: 'Wedding Event · Tomorrow (3 of 3)',
-        clientName: 'Karthik & Ananya Nair',
-        date: '2026-12-20',
-        startTime: '19:30',
-        time: '07:30 PM',
-        venueName: 'Royal Hall Grand Ballroom',
-        placeAddress: 'Grand Banquet Wing, Royal Hall',
-        expectedGuests: 140,
-        totalAmount: 120000,
-        advancePaid: 40000,
-        status: 'Planning',
-        notes: 'LED stage wall, family performances & gala dinner',
-      },
-    ],
-    guests: [
-      {
-        id: 'g-1',
-        name: 'Rajeshwar Singhania & Family',
-        phone: '+91 98201 44510',
-        email: 'rajeshwar@singhania.in',
-        group: 'VIP Family',
-        rsvpStatus: 'Confirmed',
-        guestsCount: 32,
-        checkedIn: true,
-        checkedInAt: '08:50 AM',
-        ticketCode: 'ROY-VIP-101',
-      },
-      {
-        id: 'g-2',
-        name: 'Vikramaditya & Bride Side Delegation',
-        phone: '+91 98112 77890',
-        email: 'vikram.family@gmail.com',
-        group: 'Bride Family',
-        rsvpStatus: 'Confirmed',
-        guestsCount: 40,
-        checkedIn: true,
-        checkedInAt: '09:01 AM',
-        ticketCode: 'ROY-FAM-102',
-      },
-      {
-        id: 'g-3',
-        name: 'Siddharth Malhotra & Groom Friends Group',
-        phone: '+91 99001 33219',
-        email: 'siddharth.m@outlook.com',
-        group: 'Groom Friends',
-        rsvpStatus: 'Confirmed',
-        guestsCount: 30,
-        checkedIn: false,
-        ticketCode: 'ROY-GRP-103',
-      },
-      {
-        id: 'g-4',
-        name: 'Dr. Kavita Nair & Executive Colleagues',
-        phone: '+91 97400 61234',
-        email: 'kavita.nair@apollo.org',
-        group: 'Special Guests',
-        rsvpStatus: 'Confirmed',
-        guestsCount: 26,
-        checkedIn: false,
-        ticketCode: 'ROY-EXE-104',
-      },
-      {
-        id: 'g-5',
-        name: 'Aravind Swamy & Bangalore Guests',
-        phone: '+91 98450 11902',
-        email: 'aravind@techpark.co',
-        group: 'Outstation Guests',
-        rsvpStatus: 'Pending',
-        guestsCount: 7,
-        checkedIn: false,
-        ticketCode: 'ROY-PND-105',
-      },
-      {
-        id: 'g-6',
-        name: 'Meenakshi Sundaram & Family',
-        phone: '+91 94440 88210',
-        email: 'meenakshi.s@yahoo.com',
-        group: 'Extended Family',
-        rsvpStatus: 'Pending',
-        guestsCount: 5,
-        checkedIn: false,
-        ticketCode: 'ROY-PND-106',
-      },
-    ],
-    budgetItems: [
-      {
-        id: 'b-1',
-        item: 'Royal Hall Main Ballroom & Lawn Booking (Dec 20)',
-        category: 'Venue',
-        vendorName: 'Royal Hall Heritage Hospitality',
-        vendorPhone: '+91 98200 11001',
-        amount: 18500,
-        paidAmount: 18500,
-        status: 'Paid',
-      },
-      {
-        id: 'b-2',
-        item: 'Royal Banquet Catering & Live Chaat/Dessert Counters',
-        category: 'Catering',
-        vendorName: 'Shahi Dawat Caterers',
-        vendorPhone: '+91 98200 22004',
-        amount: 14200,
-        paidAmount: 14200,
-        status: 'Paid',
-      },
-      {
-        id: 'b-3',
-        item: 'Fresh Floral Mandap, Stage LED & Chandelier Lighting',
-        category: 'Decor & Lighting',
-        vendorName: 'Aura Floral & Stage Studio',
-        vendorPhone: '+91 98200 33009',
-        amount: 7500,
-        paidAmount: 7500,
-        status: 'Advance Paid',
-      },
-      {
-        id: 'b-4',
-        item: 'Candid Wedding Photography, Cinematic Film & Drone',
-        category: 'Photography',
-        vendorName: 'LensCraft Wedding Stories',
-        vendorPhone: '+91 98200 44012',
-        amount: 5000,
-        paidAmount: 5000,
-        status: 'Advance Paid',
-      },
-    ],
-    venues: [
-      {
-        id: 'v-1',
-        name: 'Royal Hall',
-        city: 'Central Heritage District',
-        address: 'Royal Palace Grounds, Gate 2, MG Road',
-        capacity: 350,
-        bookedDate: 'Dec 20',
-        contactPerson: 'Mr. Harshvardhan (Venue Director)',
-        contactPhone: '+91 98200 11001',
-        rentalCost: 18500,
-        status: 'Confirmed',
-        isPrimary: true,
-      },
-      {
-        id: 'v-2',
-        name: 'Royal Courtyard Garden Lawn',
-        city: 'Central Heritage District',
-        address: 'Adjacent to Royal Hall East Wing',
-        capacity: 180,
-        bookedDate: 'Dec 20',
-        contactPerson: 'Ms. Radhika Sharma',
-        contactPhone: '+91 98200 11005',
-        rentalCost: 6500,
-        status: 'Confirmed',
-      },
-      {
-        id: 'v-3',
-        name: 'Grand Emerald Convention Center',
-        city: 'Business Bay',
-        address: 'Plot 42, Financial District',
-        capacity: 500,
-        bookedDate: 'Dec 27',
-        contactPerson: 'Mr. Naveen Kapoor',
-        contactPhone: '+91 98111 90211',
-        rentalCost: 22000,
-        status: 'Shortlisted',
-      },
-    ],
-    chatNotes: [
-      {
-        id: 'cn-1',
-        channel: 'dashboard',
-        text: 'All tasks on track for Saturday. Royal Hall confirmed for Dec 20 and catering menu locked.',
-        timestamp: '9:02 am',
-      },
-    ],
-  },
-];
-
-export function normalizeManagedEvents(
-  rawEvents: ManagedEventItem[]
-): ManagedEventItem[] {
-  if (!Array.isArray(rawEvents) || rawEvents.length === 0) {
-    return [];
-  }
-  return rawEvents.map((ev: ManagedEventItem) => {
-    const loadedMembers = (Array.isArray(ev.teamMembers) ? ev.teamMembers : []).map(
-      (m, idx) => ({
-        ...m,
-        category:
-          m.category ||
-          (m.role.toLowerCase().includes('director') ||
-          m.role.toLowerCase().includes('head') ||
-          m.role.toLowerCase().includes('manager') ||
-          idx < 2
-            ? 'Managers'
-            : 'Workers'),
-      })
-    );
-    const existingCats = Array.from(
-      new Set([
-        ...(ev.teamCategories || DEFAULT_TEAM_CATEGORIES),
-        ...loadedMembers.map((m) => m.category),
-      ])
-    );
-    return {
-      ...ev,
-      tasks: Array.isArray(ev.tasks) ? ev.tasks : [],
-      guests: Array.isArray(ev.guests) ? ev.guests : [],
-      budgetItems: Array.isArray(ev.budgetItems) ? ev.budgetItems : [],
-      venues: Array.isArray(ev.venues) ? ev.venues : [],
-      sessions: Array.isArray(ev.sessions) ? ev.sessions : [],
-      chatNotes: Array.isArray(ev.chatNotes) ? ev.chatNotes : [],
-      activityLogs: Array.isArray(ev.activityLogs)
-        ? ev.activityLogs.slice(0, MAX_EVENT_ACTIVITY_LOGS)
-        : [],
-      assignedTasks: Array.isArray(ev.assignedTasks) ? ev.assignedTasks : [],
-      projects: Array.isArray(ev.projects) ? ev.projects : [],
-      teamMembers: loadedMembers,
-      teamCategories: existingCats,
-      garageTools: (Array.isArray(ev.garageTools) ? ev.garageTools : []).map(
-        (g) => {
-          const total = Math.max(1, Math.floor(Number(g.quantity) || 1));
-          const rawInUse =
-            typeof g.inUseCount === 'number'
-              ? Math.floor(g.inUseCount)
-              : g.status === 'In Use'
-              ? total
-              : 0;
-          const inUseCount = Math.max(0, Math.min(total, rawInUse));
-          return {
-            ...g,
-            quantity: total,
-            inUseCount,
-            status: inUseCount >= total ? ('In Use' as const) : ('Available' as const),
-            health: g.health || 'Good',
-          };
-        }
-      ),
-      toolRequests: Array.isArray(ev.toolRequests) ? ev.toolRequests : [],
-      subEvents: (Array.isArray(ev.subEvents) ? ev.subEvents : []).map((s) => ({
-        ...s,
-        clientName: typeof s.clientName === 'string' ? s.clientName : '',
-        startTime: s.startTime || '10:00',
-        placeAddress: s.placeAddress || s.venueName || '',
-        totalAmount: Math.max(0, Number(s.totalAmount) || 0),
-        advancePaid: Math.max(0, Number(s.advancePaid) || 0),
-      })),
-    };
-  });
-}
-
-export function loadManagedEvents(uid?: string | null): ManagedEventItem[] {
-  clearLegacyUnscopedCaches();
-  try {
-    const raw = localStorage.getItem(
-      getScopedStorageKey(EVENT_MANAGEMENT_STORAGE_KEY, uid)
-    );
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        return normalizeManagedEvents(parsed);
-      }
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return [];
-}
-
-export function saveManagedEvents(
-  events: ManagedEventItem[],
-  uid?: string | null
-): void {
-  try {
-    localStorage.setItem(
-      getScopedStorageKey(EVENT_MANAGEMENT_STORAGE_KEY, uid),
-      JSON.stringify(events)
-    );
-  } catch {
-    // ignore storage errors
-  }
-}
 
 export const EventManagementAppView: React.FC = () => {
   const { setIsAuthModalOpen, openSettingsWithTab, userProfile, firebaseUser } = useApp();
@@ -1272,6 +177,8 @@ export const EventManagementAppView: React.FC = () => {
     loadSampleEvents,
     isInitialCloudLoading,
     isSeedingSample,
+    syncError,
+    clearSyncError,
     isCloudAccount,
     userEmail,
   } = useEventWorkspaceSync({
@@ -1563,6 +470,22 @@ export const EventManagementAppView: React.FC = () => {
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false);
   const headerMenuRef = useRef<HTMLDivElement>(null);
 
+  // Live In-App Notifications Dropdown & Toast
+  const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const notifMenuRef = useRef<HTMLDivElement>(null);
+  const [liveToast, setLiveToast] = useState<{
+    id: string;
+    kind: 'log' | 'invite';
+    title: string;
+    subtitle: string;
+    channel?: EventChannelId;
+    actorLabel?: string;
+  } | null>(null);
+  const toastInitializedEventIdRef = useRef<string>('');
+  const seenToastLogIdsRef = useRef<Set<string>>(new Set());
+  const inviteToastInitializedUidRef = useRef<string>('');
+  const seenInviteCodesRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     if (!isHeaderMenuOpen) return;
     const handleOutside = (e: MouseEvent) => {
@@ -1576,6 +499,20 @@ export const EventManagementAppView: React.FC = () => {
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [isHeaderMenuOpen]);
+
+  useEffect(() => {
+    if (!isNotifOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        notifMenuRef.current &&
+        !notifMenuRef.current.contains(e.target as Node)
+      ) {
+        setIsNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isNotifOpen]);
 
   const ownedActiveEvent = useMemo(
     () => events.find((e) => e.id === selectedEventId) || events[0],
@@ -1607,26 +544,72 @@ export const EventManagementAppView: React.FC = () => {
   const effectiveTeamsLocked = !canManageAdmin || isTeamsLocked;
   const effectiveGarageLocked = !canManageAdmin || isGarageLocked;
 
-  const openAccessModal = (preferredTab?: AccessModalTab) => {
-    if (preferredTab) {
-      setAccessModalTab(preferredTab);
-    } else if (teamAccess.isJoinedSharedSession) {
-      setAccessModalTab('join');
-    } else if (canManageAdmin) {
-      setAccessModalTab('invite');
-    } else {
-      setAccessModalTab('device');
-    }
-    setIsAccessModalOpen(true);
+  const handleReturnToOwnWorkspace = () => {
+    teamAccess.setActiveJoinedRef(null);
+    teamAccess.clearSharedSyncError();
+    setReqCart({});
+    setReqProjectId('');
+    setReqNote('');
+    setReqFeedback(null);
+    setEditingProjectId(null);
+    setEditingTaskId(null);
+    setChecklistFilter('all');
+    setActiveChannel('dashboard');
   };
 
-  // Auto-open Join modal when landing via a shared /?join=EVT-XXXX invite link
-  useEffect(() => {
-    if (teamAccess.urlJoinCode) {
-      setAccessModalTab('join');
-      setIsAccessModalOpen(true);
+  const handleOpenSettingsInvites = () => {
+    openSettingsWithTab('invites');
+  };
+
+  const handleSwitchToAdminFromSettings = () => {
+    if (teamAccess.hasAdminPin) {
+      openAccessModal('device');
+    } else {
+      teamAccess.updateDeviceRole('admin', '');
     }
-  }, [teamAccess.urlJoinCode]);
+  };
+
+  const handleRemoveJoinedMember = async (
+    eventId: string,
+    memberUid: string,
+    memberName: string
+  ) => {
+    const ok = await teamAccess.revokeMember(eventId, memberUid);
+    if (!ok) return;
+    autoSyncedJoinedMembersRef.current.delete(`${eventId}:${memberUid}`);
+    if (ownedActiveEvent && ownedActiveEvent.id === eventId) {
+      const updatedTarget: ManagedEventItem = {
+        ...ownedActiveEvent,
+        teamMembers: (ownedActiveEvent.teamMembers || DEFAULT_TEAM_MEMBERS).filter(
+          (m) => m.memberUid !== memberUid && m.id !== `tm-joined-${memberUid}`
+        ),
+      };
+      const changedKeys = diffEventChangedKeys(ownedActiveEvent, updatedTarget);
+      const next = events.map((ev) =>
+        ev.id === ownedActiveEvent.id ? updatedTarget : ev
+      );
+      commitEvents(next, {
+        eventId: ownedActiveEvent.id,
+        changedKeys,
+        addedLogs: [
+          {
+            id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: new Date().toISOString(),
+            actorRole: 'admin',
+            actorName: getActorIdentity().actorName.slice(0, 80),
+            channel: 'teams',
+            action: 'deleted',
+            title: `Revoked & removed ${memberName}`,
+            detail: 'Cloud access revoked and removed from Teams',
+          },
+        ],
+      });
+    }
+  };
+
+  const openAccessModal = (_preferredTab?: AccessModalTab) => {
+    openSettingsWithTab('invites');
+  };
 
   const allowedChannelsForRole = useMemo<EventChannelId[]>(() => {
     if (teamAccess.effectiveRole === 'manager') {
@@ -1668,10 +651,7 @@ export const EventManagementAppView: React.FC = () => {
     const role = teamAccess.effectiveRole;
     if (role === 'admin') {
       const profileName = userProfile?.name?.trim();
-      const name =
-        profileName && profileName !== 'Competitive Aspirant'
-          ? profileName
-          : userEmail?.split('@')[0] || 'Admin';
+      const name = profileName || userEmail?.split('@')[0] || 'Admin';
       return { actorRole: 'admin', actorName: name };
     }
     return {
@@ -1874,15 +854,7 @@ export const EventManagementAppView: React.FC = () => {
     [activeEvent?.activityLogs]
   );
 
-  const unreadUpdatesCount = useMemo(() => {
-    if (bottomTab === 'updates') return 0;
-    const seenMs = Date.parse(lastSeenUpdatesAt) || 0;
-    return activityLogs.filter((entry) => (Date.parse(entry.timestamp) || 0) > seenMs)
-      .length;
-  }, [activityLogs, bottomTab, lastSeenUpdatesAt]);
-
-  useEffect(() => {
-    if (bottomTab !== 'updates') return;
+  const markAllUpdatesRead = () => {
     const nowIso = new Date().toISOString();
     setLastSeenUpdatesAt(nowIso);
     try {
@@ -1890,7 +862,128 @@ export const EventManagementAppView: React.FC = () => {
     } catch {
       // ignore storage errors
     }
-  }, [bottomTab, activityLogs.length, updatesSeenStorageKey]);
+  };
+
+  const unreadUpdatesCount = useMemo(() => {
+    if (bottomTab === 'updates' && !mobileShowDetail) return 0;
+    const seenMs = Date.parse(lastSeenUpdatesAt) || 0;
+    return activityLogs.filter((entry) => (Date.parse(entry.timestamp) || 0) > seenMs)
+      .length;
+  }, [activityLogs, bottomTab, lastSeenUpdatesAt, mobileShowDetail]);
+
+  const totalUnreadNotifications =
+    unreadUpdatesCount + teamAccess.pendingEmailInvites.length;
+
+  useEffect(() => {
+    if (bottomTab !== 'updates' || mobileShowDetail) return;
+    markAllUpdatesRead();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bottomTab, activityLogs.length, updatesSeenStorageKey, mobileShowDetail]);
+
+  // Real-time in-app toast when new updates arrive from the other role (Admin -> Manager or Manager -> Admin)
+  useEffect(() => {
+    const eventKey = activeEvent?.id
+      ? `${activeEvent.id}:${teamAccess.effectiveRole}`
+      : '';
+    if (!eventKey) {
+      toastInitializedEventIdRef.current = '';
+      seenToastLogIdsRef.current.clear();
+      return;
+    }
+
+    if (toastInitializedEventIdRef.current !== eventKey) {
+      toastInitializedEventIdRef.current = eventKey;
+      seenToastLogIdsRef.current = new Set(activityLogs.map((l) => l.id));
+      return;
+    }
+
+    const unseenFromOtherRole = activityLogs.filter(
+      (entry) =>
+        !seenToastLogIdsRef.current.has(entry.id) &&
+        entry.actorRole !== teamAccess.effectiveRole
+    );
+
+    activityLogs.forEach((entry) => {
+      seenToastLogIdsRef.current.add(entry.id);
+    });
+
+    if (unseenFromOtherRole.length > 0) {
+      const latest = unseenFromOtherRole[0];
+      setLiveToast({
+        id: latest.id,
+        kind: 'log',
+        title: latest.title,
+        subtitle: latest.detail || `${latest.actorName} updated this event`,
+        channel: latest.channel,
+        actorLabel: latest.actorRole === 'admin' ? 'Admin' : 'Manager',
+      });
+    }
+  }, [activeEvent?.id, activityLogs, teamAccess.effectiveRole]);
+
+  // Real-time in-app toast when a new pre-approved Gmail invite arrives while signed in
+  useEffect(() => {
+    const uid = firebaseUser?.uid || '';
+    if (!uid || firebaseUser?.isAnonymous) {
+      inviteToastInitializedUidRef.current = '';
+      seenInviteCodesRef.current.clear();
+      return;
+    }
+    const invites = teamAccess.pendingEmailInvites;
+    if (inviteToastInitializedUidRef.current !== uid) {
+      inviteToastInitializedUidRef.current = uid;
+      seenInviteCodesRef.current = new Set(invites.map((i) => i.code));
+      return;
+    }
+    const freshInvite = invites.find((i) => !seenInviteCodesRef.current.has(i.code));
+    invites.forEach((i) => seenInviteCodesRef.current.add(i.code));
+    if (freshInvite) {
+      setLiveToast({
+        id: `inv-${freshInvite.code}`,
+        kind: 'invite',
+        title: `New event invite: "${freshInvite.eventTitle}"`,
+        subtitle: `Open Settings → Groups & Invites to Accept or Deny`,
+        actorLabel: 'Invite',
+      });
+    }
+  }, [firebaseUser?.uid, firebaseUser?.isAnonymous, teamAccess.pendingEmailInvites]);
+
+  // Auto-dismiss live notification toast after 6 seconds
+  useEffect(() => {
+    if (!liveToast) return;
+    const timer = window.setTimeout(() => {
+      setLiveToast((prev) => (prev?.id === liveToast.id ? null : prev));
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [liveToast]);
+
+  // Keep projectLead synced to a valid real Manager in the current event's Teams list
+  useEffect(() => {
+    if (!activeEvent) return;
+    const members = activeEvent.teamMembers || [];
+    if (members.length === 0) return;
+    const hasExactMatch = members.some(
+      (m) => m.name.trim().toLowerCase() === projectLead.trim().toLowerCase()
+    );
+    if (!hasExactMatch) {
+      const firstMgr =
+        members.find((m) => m.category === 'Managers' && m.memberUid) ||
+        members.find((m) => m.category === 'Managers') ||
+        members[0];
+      if (firstMgr?.name) {
+        setProjectLead(firstMgr.name);
+      }
+    }
+  }, [activeEvent?.id, activeEvent?.teamMembers, projectLead]);
+
+  const handleOpenNotificationChannel = (channel: EventChannelId) => {
+    const target = allowedChannelsForRole.includes(channel)
+      ? channel
+      : 'dashboard';
+    markAllUpdatesRead();
+    setIsNotifOpen(false);
+    setLiveToast(null);
+    handleSelectChannel(target);
+  };
 
   const myTeamMemberProfile = useMemo(() => {
     if (teamAccess.effectiveRole === 'admin') return undefined;
@@ -1918,12 +1011,6 @@ export const EventManagementAppView: React.FC = () => {
     teamAccess.effectiveRole,
   ]);
 
-  const myGaragePermission: GaragePermission = canManageAdmin
-    ? 'tools'
-    : myTeamMemberProfile?.garagePermission === 'tools'
-    ? 'tools'
-    : 'view';
-
   const isProjectAssignedToCurrentManager = (proj: EventProjectItem): boolean => {
     if (canManageAdmin) return true;
     const currentUid = firebaseUser?.uid || '';
@@ -1941,6 +1028,25 @@ export const EventManagementAppView: React.FC = () => {
     const label = teamAccess.activeMemberLabel.trim().toLowerCase();
     return Boolean(label) && mgrName === label;
   };
+
+  const hasAssignedEventForManager = useMemo(() => {
+    if (canManageAdmin) return true;
+    const list = Array.isArray(activeEvent?.projects) ? activeEvent.projects : [];
+    return list.some((proj) => isProjectAssignedToCurrentManager(proj));
+  }, [
+    canManageAdmin,
+    activeEvent?.projects,
+    firebaseUser?.uid,
+    myTeamMemberProfile,
+    teamAccess.activeMemberLabel,
+  ]);
+
+  // Managers automatically get View + Request Tools once an Event is assigned (never Edit/Add/Delete)
+  const myGaragePermission: GaragePermission = canManageAdmin
+    ? 'tools'
+    : hasAssignedEventForManager
+    ? 'tools'
+    : 'view';
 
   const handleToggleMyShiftStatus = () => {
     if (!myTeamMemberProfile) return;
@@ -2029,25 +1135,44 @@ export const EventManagementAppView: React.FC = () => {
       };
     }
 
-    const completedTasks = tasksList.filter((t) => t.completed).length;
-    const totalTasks = tasksList.length;
+    const scopedProjects = canManageAdmin
+      ? projectList
+      : projectList.filter((p) => isProjectAssignedToCurrentManager(p));
+    const scopedProjectIds = new Set(scopedProjects.map((p) => p.id));
+    const scopedTasks = canManageAdmin
+      ? tasksList
+      : tasksList.filter((t) => t.projectId && scopedProjectIds.has(t.projectId));
+    const mgrLabel = teamAccess.activeMemberLabel.trim().toLowerCase();
+    const mgrToken = mgrLabel.split(/\s+/)[0] || '';
+    const scopedAssigned = canManageAdmin
+      ? assignedList
+      : assignedList.filter((t) => {
+          const a = (t.assignee || '').toLowerCase();
+          return (
+            Boolean(mgrLabel) &&
+            (a.includes(mgrLabel) || (Boolean(mgrToken) && a.includes(mgrToken)))
+          );
+        });
+
+    const completedTasks = scopedTasks.filter((t) => t.completed).length;
+    const totalTasks = scopedTasks.length;
     const checklistPercent =
       totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
-    const overdueTasksCount = tasksList.filter(
+    const overdueTasksCount = scopedTasks.filter(
       (t) => getTaskDeadlineStatus(t, nowTick).isOverdue
     ).length;
 
-    const activeAssignedTasks = assignedList.filter(
+    const activeAssignedTasks = scopedAssigned.filter(
       (t) => t.status !== 'Done'
     ).length;
-    const doneAssignedTasks = assignedList.filter(
+    const doneAssignedTasks = scopedAssigned.filter(
       (t) => t.status === 'Done'
     ).length;
 
-    const activeProjectsCount = projectList.filter(
+    const activeProjectsCount = scopedProjects.filter(
       (p) => p.status !== 'Completed'
     ).length;
-    const completedProjectsCount = projectList.filter(
+    const completedProjectsCount = scopedProjects.filter(
       (p) => p.status === 'Completed'
     ).length;
 
@@ -2138,7 +1263,14 @@ export const EventManagementAppView: React.FC = () => {
       latestSyncTitle,
       upcomingSummary,
     };
-  }, [activeEvent, nowTick]);
+  }, [
+    activeEvent,
+    nowTick,
+    canManageAdmin,
+    firebaseUser?.uid,
+    myTeamMemberProfile,
+    teamAccess.activeMemberLabel,
+  ]);
 
   // Precomputed metrics for the dedicated Garage Dashboard (Availability & Tool Health strictly separate)
   const garageDashboard = useMemo(() => {
@@ -2716,22 +1848,78 @@ export const EventManagementAppView: React.FC = () => {
     };
   };
 
+  const resolveManagerMemberUid = (
+    managerName: string,
+    teamMembers: EventTeamMemberItem[]
+  ): string | undefined => {
+    const target = managerName.trim().toLowerCase();
+    if (!target) return undefined;
+    const fromTeam = teamMembers.find(
+      (m) => m.name.trim().toLowerCase() === target && Boolean(m.memberUid)
+    );
+    if (fromTeam?.memberUid) return fromTeam.memberUid;
+    const fromWorkspace = teamAccess.workspaceMembers.find(
+      (wm) =>
+        (wm.name || '').trim().toLowerCase() === target ||
+        (wm.email || '').trim().toLowerCase() === target
+    );
+    if (fromWorkspace?.uid) return fromWorkspace.uid;
+    return undefined;
+  };
+
+  const getDefaultManagerOption = (
+    teamMembers: EventTeamMemberItem[]
+  ): { name: string; uid?: string } => {
+    const joinedInTeam = teamMembers.find(
+      (m) => m.category === 'Managers' && Boolean(m.memberUid)
+    );
+    if (joinedInTeam) {
+      return { name: joinedInTeam.name, uid: joinedInTeam.memberUid };
+    }
+    const workspaceMgr = teamAccess.workspaceMembers[0];
+    if (workspaceMgr) {
+      return {
+        name:
+          (workspaceMgr.name || workspaceMgr.email?.split('@')[0] || 'Manager').trim(),
+        uid: workspaceMgr.uid,
+      };
+    }
+    const firstMgr = teamMembers.find((m) => m.category === 'Managers');
+    if (firstMgr) {
+      return { name: firstMgr.name, uid: firstMgr.memberUid };
+    }
+    if (teamMembers[0]) {
+      return { name: teamMembers[0].name, uid: teamMembers[0].memberUid };
+    }
+    return { name: 'Manager' };
+  };
+
   // Handlers for Events Channel (internal key: projects)
   const handleAddProject = (e: React.FormEvent) => {
     e.preventDefault();
     if (!projectName.trim()) return;
-    const assignedManager = projectLead.trim() || 'Aarav Mehta';
-    const matchedMember = (activeEvent?.teamMembers || []).find(
-      (m) => m.name.trim().toLowerCase() === assignedManager.toLowerCase()
-    );
+    const currentMembers = activeEvent?.teamMembers || [];
+    const fallbackMgr = getDefaultManagerOption(currentMembers);
+    const assignedManager = projectLead.trim() || fallbackMgr.name;
+    const matchedUid =
+      resolveManagerMemberUid(assignedManager, currentMembers) ||
+      (assignedManager === fallbackMgr.name ? fallbackMgr.uid : undefined);
+    const defaultWorkerNames = currentMembers
+      .filter((m) => m.category === 'Workers')
+      .slice(0, 2)
+      .map((m) => m.name);
     const assignedWorkers =
-      projectWorkers.length > 0 ? projectWorkers : ['Rohan Verma'];
+      projectWorkers.length > 0
+        ? projectWorkers
+        : defaultWorkerNames.length > 0
+        ? defaultWorkerNames
+        : [];
     const item: EventProjectItem = {
       id: `prj-${Date.now()}`,
       name: projectName.trim(),
       lead: assignedManager,
       manager: assignedManager,
-      ...(matchedMember?.memberUid ? { managerUid: matchedMember.memberUid } : {}),
+      ...(matchedUid ? { managerUid: matchedUid } : {}),
       workers: assignedWorkers,
       status: 'Active',
       shippingStatus: 'preparing',
@@ -2750,7 +1938,9 @@ export const EventManagementAppView: React.FC = () => {
         channel: 'projects',
         action: 'assigned',
         title: `Assigned new event: "${item.name}"`,
-        detail: `Manager: ${assignedManager} · Workers: ${assignedWorkers.join(', ')} · Due ${item.deadline}`,
+        detail: `Manager: ${assignedManager} · Workers: ${
+          assignedWorkers.length > 0 ? assignedWorkers.join(', ') : 'None yet'
+        } · Due ${item.deadline}`,
       }
     );
     setProjectTeamNotifiedId(item.id);
@@ -2760,15 +1950,18 @@ export const EventManagementAppView: React.FC = () => {
   };
 
   const handleStartEditProject = (proj: EventProjectItem) => {
+    if (!canManageAdmin) return;
+    const fallbackMgr = getDefaultManagerOption(activeEvent?.teamMembers || []);
     setEditingProjectId(proj.id);
     setEditProjName(proj.name);
     setEditProjDeadline(proj.deadline);
     setEditProjSummary(proj.summary);
-    setEditProjManager(proj.manager || proj.lead || 'Aarav Mehta');
+    setEditProjManager(proj.manager || proj.lead || fallbackMgr.name);
     setEditProjWorkers(proj.workers || []);
   };
 
   const handleToggleEditProjWorker = (workerName: string) => {
+    if (!canManageAdmin) return;
     setEditProjWorkers((prev) =>
       prev.includes(workerName)
         ? prev.filter((w) => w !== workerName)
@@ -2777,6 +1970,7 @@ export const EventManagementAppView: React.FC = () => {
   };
 
   const handleToggleNewModalWorker = (workerName: string) => {
+    if (!canManageAdmin) return;
     setProjectWorkers((prev) =>
       prev.includes(workerName)
         ? prev.filter((w) => w !== workerName)
@@ -2785,14 +1979,16 @@ export const EventManagementAppView: React.FC = () => {
   };
 
   const handleSaveProjectEditsAndNotifyTeams = (projId: string) => {
+    if (!canManageAdmin) return;
     updateActiveEvent(
       (ev) => {
         let updatedProjObj: EventProjectItem | null = null;
         const nextProjects = (ev.projects || DEFAULT_EVENT_PROJECTS).map((p) => {
           if (p.id !== projId) return p;
           const nextManagerName = editProjManager.trim() || p.lead;
-          const matchedMember = (ev.teamMembers || []).find(
-            (m) => m.name.trim().toLowerCase() === nextManagerName.toLowerCase()
+          const matchedUid = resolveManagerMemberUid(
+            nextManagerName,
+            ev.teamMembers || []
           );
           const nextP: EventProjectItem = {
             ...p,
@@ -2801,9 +1997,7 @@ export const EventManagementAppView: React.FC = () => {
             summary: editProjSummary.trim() || p.summary,
             lead: nextManagerName,
             manager: nextManagerName,
-            ...(matchedMember?.memberUid
-              ? { managerUid: matchedMember.memberUid }
-              : { managerUid: undefined }),
+            ...(matchedUid ? { managerUid: matchedUid } : { managerUid: undefined }),
             workers: editProjWorkers,
           };
           updatedProjObj = nextP;
@@ -2843,6 +2037,7 @@ export const EventManagementAppView: React.FC = () => {
   };
 
   const handleIncrementProjectProgress = (id: string) => {
+    if (!canManageAdmin) return;
     updateActiveEvent(
       (ev) => ({
         ...ev,
@@ -2877,6 +2072,7 @@ export const EventManagementAppView: React.FC = () => {
   };
 
   const handleDeleteProject = (id: string) => {
+    if (!canManageAdmin) return;
     updateActiveEvent(
       (ev) => ({
         ...ev,
@@ -3255,11 +2451,10 @@ export const EventManagementAppView: React.FC = () => {
       return;
     }
 
-    const defaultMgrMember = (activeEvent?.teamMembers || DEFAULT_TEAM_MEMBERS).find(
-      (m) => m.category === 'Managers'
-    );
-    const defaultMgr = defaultMgrMember?.name || 'Aarav Mehta';
-    const defaultWrk = (activeEvent?.teamMembers || DEFAULT_TEAM_MEMBERS)
+    const currentMembers = activeEvent?.teamMembers || DEFAULT_TEAM_MEMBERS;
+    const defaultMgrOption = getDefaultManagerOption(currentMembers);
+    const defaultMgr = defaultMgrOption.name;
+    const defaultWrk = currentMembers
       .filter((m) => m.category === 'Workers')
       .slice(0, 2)
       .map((m) => m.name);
@@ -3271,10 +2466,8 @@ export const EventManagementAppView: React.FC = () => {
       name: sub.title,
       lead: defaultMgr,
       manager: defaultMgr,
-      ...(defaultMgrMember?.memberUid
-        ? { managerUid: defaultMgrMember.memberUid }
-        : {}),
-      workers: defaultWrk.length > 0 ? defaultWrk : ['Rohan Verma'],
+      ...(defaultMgrOption.uid ? { managerUid: defaultMgrOption.uid } : {}),
+      workers: defaultWrk,
       status: 'Active',
       shippingStatus: 'preparing',
       progress: 30,
@@ -3305,9 +2498,9 @@ export const EventManagementAppView: React.FC = () => {
       }
     );
 
-    // Switch to Events tab and open the Edit Event & Assign Manager/Workers panel immediately
+    // Switch to Events tab (assigned event is locked from editing after assignment)
     handleSelectChannel('projects');
-    handleStartEditProject(newProject);
+    setEditingProjectId(null);
     setProjectTeamNotifiedId(newProjId);
   };
 
@@ -3844,7 +3037,8 @@ export const EventManagementAppView: React.FC = () => {
       });
       return;
     }
-    const { actorName } = getActorIdentity();
+    const { actorRole, actorName } = getActorIdentity();
+    const nowIso = new Date().toISOString();
     const request: EventToolRequestItem = {
       id: `treq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       projectId: targetProj.id,
@@ -3854,9 +3048,40 @@ export const EventManagementAppView: React.FC = () => {
       status: 'pending',
       items,
       ...(reqNote.trim() ? { note: reqNote.trim().slice(0, 500) } : {}),
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
     };
     const summary = items.map((i) => `${i.toolName} ×${i.quantity}`).join(', ');
+    const logEntry: EventActivityLogEntry = {
+      id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: nowIso,
+      actorRole,
+      actorName: actorName.slice(0, 80),
+      channel: 'garage',
+      action: 'created',
+      title: `Requested tools for "${targetProj.name}"`,
+      detail: `${actorName}: ${summary}`,
+    };
+
+    if (teamAccess.isJoinedSharedSession) {
+      void (async () => {
+        const res = await teamAccess.createManagerToolRequest(request, logEntry);
+        if (res.success) {
+          setReqCart({});
+          setReqNote('');
+          setReqFeedback({
+            type: 'success',
+            text: `Request sent for "${targetProj.name}" — waiting for Admin approval.`,
+          });
+        } else {
+          setReqFeedback({
+            type: 'error',
+            text: res.error || 'Could not send tool request.',
+          });
+        }
+      })();
+      return;
+    }
+
     updateActiveEvent(
       (ev) => ({
         ...ev,
@@ -3909,6 +3134,15 @@ export const EventManagementAppView: React.FC = () => {
     updateActiveEvent(
       (ev) => ({
         ...ev,
+        projects: (ev.projects || DEFAULT_EVENT_PROJECTS).map((p) =>
+          p.id === req.projectId
+            ? {
+                ...p,
+                shippingStatus:
+                  p.shippingStatus === 'shipped' ? 'shipped' : 'ready',
+              }
+            : p
+        ),
         garageTools: (ev.garageTools || []).map((g) => {
           const addQty = reqByTool.get(g.id) || 0;
           if (addQty <= 0) return g;
@@ -3928,15 +3162,15 @@ export const EventManagementAppView: React.FC = () => {
         ),
       }),
       {
-        channel: 'garage',
+        channel: 'projects',
         action: 'status',
-        title: `Approved tools for "${req.projectName}"`,
-        detail: `${summary} · Issued to ${req.requestedByName} (now In Use)`,
+        title: `Approved tools — "${req.projectName}" is Ready to Ship`,
+        detail: `${summary} · Granted to ${req.requestedByName} · Ready to ship to location`,
       }
     );
     setReqFeedback({
       type: 'success',
-      text: `Approved! Counts automatically reduced for "${req.projectName}" (${summary}).`,
+      text: `Approved! Tools issued & "${req.projectName}" is now Ready to Ship to the location.`,
     });
   };
 
@@ -4011,6 +3245,29 @@ export const EventManagementAppView: React.FC = () => {
     if (!canManageAdmin && req.requestedByUid !== (firebaseUser?.uid || 'local-user')) {
       return;
     }
+    if (teamAccess.isJoinedSharedSession) {
+      const { actorRole, actorName } = getActorIdentity();
+      const logEntry: EventActivityLogEntry = {
+        id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toISOString(),
+        actorRole,
+        actorName: actorName.slice(0, 80),
+        channel: 'garage',
+        action: 'deleted',
+        title: `Cancelled tool request for "${req.projectName}"`,
+        detail: req.requestedByName,
+      };
+      void (async () => {
+        const res = await teamAccess.cancelManagerToolRequest(req.id, logEntry);
+        if (!res.success) {
+          setReqFeedback({
+            type: 'error',
+            text: res.error || 'Could not cancel tool request.',
+          });
+        }
+      })();
+      return;
+    }
     updateActiveEvent(
       (ev) => ({
         ...ev,
@@ -4037,13 +3294,21 @@ export const EventManagementAppView: React.FC = () => {
     });
 
     if (activeChannel === 'checklist' && canManageOps) {
+      const assignedProj = !canManageAdmin ? visibleProjectsList[0] : undefined;
+      if (!canManageAdmin && !assignedProj) {
+        setQuickChatInput('');
+        return;
+      }
       const item: EventTaskItem = {
         id: `t-${Date.now()}`,
         title: text,
-        assignee: 'You',
+        assignee: canManageAdmin ? 'You' : teamAccess.activeMemberLabel || 'Manager',
+        ...(assignedProj
+          ? { projectId: assignedProj.id, projectName: assignedProj.name }
+          : {}),
         dueTime: `Today · ${nowTime}`,
         completed: false,
-        category: 'Quick Task',
+        category: assignedProj ? assignedProj.name : 'Quick Task',
       };
       updateActiveEvent(
         (ev) => ({
@@ -4057,7 +3322,7 @@ export const EventManagementAppView: React.FC = () => {
           detail: `Quick add · Due ${item.dueTime}`,
         }
       );
-    } else if (activeChannel === 'tasks' && canManageOps) {
+    } else if (activeChannel === 'tasks' && canManageAdmin) {
       const item: EventAssignedTaskItem = {
         id: `at-${Date.now()}`,
         title: text,
@@ -4139,12 +3404,23 @@ export const EventManagementAppView: React.FC = () => {
   );
 
   const assignedTasksList = useMemo(() => {
-    const list = Array.isArray(activeEvent?.assignedTasks)
+    const raw = Array.isArray(activeEvent?.assignedTasks)
       ? activeEvent.assignedTasks
       : [];
-    if (assignedFilter === 'All') return list;
-    return list.filter((t) => t.status === assignedFilter);
-  }, [activeEvent, assignedFilter]);
+    const mgrLabel = teamAccess.activeMemberLabel.trim().toLowerCase();
+    const mgrToken = mgrLabel.split(/\s+/)[0] || '';
+    const scoped = canManageAdmin
+      ? raw
+      : raw.filter((t) => {
+          const a = (t.assignee || '').toLowerCase();
+          return (
+            Boolean(mgrLabel) &&
+            (a.includes(mgrLabel) || (Boolean(mgrToken) && a.includes(mgrToken)))
+          );
+        });
+    if (assignedFilter === 'All') return scoped;
+    return scoped.filter((t) => t.status === assignedFilter);
+  }, [activeEvent, assignedFilter, canManageAdmin, teamAccess.activeMemberLabel]);
 
   const projectsList = Array.isArray(activeEvent?.projects)
     ? activeEvent.projects
@@ -4159,9 +3435,17 @@ export const EventManagementAppView: React.FC = () => {
       teamAccess.activeMemberLabel,
     ]
   );
-  const toolRequestsList = Array.isArray(activeEvent?.toolRequests)
+  const allToolRequestsList = Array.isArray(activeEvent?.toolRequests)
     ? activeEvent.toolRequests
     : [];
+  const toolRequestsList = useMemo(() => {
+    if (canManageAdmin) return allToolRequestsList;
+    const myUid = firebaseUser?.uid || 'local-user';
+    const assignedIds = new Set(visibleProjectsList.map((p) => p.id));
+    return allToolRequestsList.filter(
+      (r) => r.requestedByUid === myUid || assignedIds.has(r.projectId)
+    );
+  }, [allToolRequestsList, canManageAdmin, firebaseUser?.uid, visibleProjectsList]);
   const pendingToolRequestsCount = toolRequestsList.filter(
     (r) => r.status === 'pending'
   ).length;
@@ -4187,12 +3471,12 @@ export const EventManagementAppView: React.FC = () => {
           } ${isSidebarOpen ? 'lg:flex' : 'lg:hidden'}`}
         >
           {/* Top Frosted Glass Header Bar */}
-          <header className="relative z-30 px-3.5 pt-3 pb-2 flex items-center justify-between gap-2 shrink-0 glass-header">
-            <h1 className="text-[18px] font-bold tracking-tight text-[#1daa61] dark:text-emerald-400 truncate min-w-0">
+          <header className="relative z-30 px-3 sm:px-3.5 pt-[max(12px,env(safe-area-inset-top,0px))] pb-2 flex items-center justify-between gap-2 shrink-0 glass-header">
+            <h1 className="text-[17px] sm:text-[18px] font-bold tracking-tight text-[#1daa61] dark:text-emerald-400 truncate min-w-0">
               Event Management
             </h1>
 
-            <div className="flex items-center gap-1 text-slate-700 dark:text-slate-200 shrink-0">
+            <div className="flex items-center gap-0.5 sm:gap-1 text-slate-700 dark:text-slate-200 shrink-0">
               <PWAInstallButton compact />
 
               {/* Camera Icon */}
@@ -4200,7 +3484,7 @@ export const EventManagementAppView: React.FC = () => {
                 type="button"
                 onClick={() => handleSelectChannel('venues')}
                 title="Venue Photos & Media"
-                className="p-1.5 rounded-full hover:bg-slate-100/80 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                className="w-9 h-9 sm:w-8 sm:h-8 rounded-full flex items-center justify-center hover:bg-slate-100/80 dark:hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <Camera className="w-4 h-4" />
               </button>
@@ -4213,7 +3497,7 @@ export const EventManagementAppView: React.FC = () => {
                   title="More options"
                   aria-label="More options"
                   aria-expanded={isHeaderMenuOpen}
-                  className="p-1.5 rounded-full hover:bg-slate-100/80 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                  className="w-9 h-9 sm:w-8 sm:h-8 rounded-full flex items-center justify-center hover:bg-slate-100/80 dark:hover:bg-white/10 transition-colors cursor-pointer"
                 >
                   <MoreVertical className="w-4 h-4" />
                 </button>
@@ -4269,36 +3553,26 @@ export const EventManagementAppView: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Team Invites (Gmail Link) */}
-                    {canManageAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsHeaderMenuOpen(false);
-                          openSettingsWithTab('invites');
-                        }}
-                        className="w-full px-3.5 py-2.5 text-left hover:bg-white/60 dark:hover:bg-white/10 transition-colors flex items-center gap-2.5 border-t border-slate-200/50 dark:border-white/10 cursor-pointer"
-                      >
-                        <UserPlus className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          Team Invites (Gmail)
-                        </span>
-                      </button>
-                    )}
-
-                    {/* Team Access & Invites */}
+                    {/* Groups & Gmail Invites */}
                     <button
                       type="button"
                       onClick={() => {
                         setIsHeaderMenuOpen(false);
-                        openAccessModal();
+                        openSettingsWithTab('invites');
                       }}
-                      className="w-full px-3.5 py-2.5 text-left hover:bg-white/60 dark:hover:bg-white/10 transition-colors flex items-center gap-2.5 border-t border-slate-200/50 dark:border-white/10 cursor-pointer"
+                      className="w-full px-3.5 py-2.5 text-left hover:bg-white/60 dark:hover:bg-white/10 transition-colors flex items-center justify-between gap-2.5 border-t border-slate-200/50 dark:border-white/10 cursor-pointer"
                     >
-                      <KeyRound className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        Team Access &amp; PIN
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <UserPlus className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          Groups &amp; Invites
+                        </span>
                       </span>
+                      {teamAccess.pendingEmailInvites.length > 0 && (
+                        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                          {teamAccess.pendingEmailInvites.length}
+                        </span>
+                      )}
                     </button>
 
                     {/* Display & Theme */}
@@ -4337,7 +3611,7 @@ export const EventManagementAppView: React.FC = () => {
           </header>
 
           {/* Scrollable List of Event Channels */}
-          <div className="flex-1 overflow-y-auto pb-32 bg-transparent">
+          <div className="flex-1 overflow-y-auto pb-40 bg-transparent">
             {bottomTab === 'chats' && (
               <>
                 {!activeEvent &&
@@ -4682,23 +3956,23 @@ export const EventManagementAppView: React.FC = () => {
           </div>
 
           {/* Floating Quick Summary + New Action FAB (positioned cleanly above floating nav pill) */}
-          <div className="absolute bottom-24 right-4 flex flex-col items-center gap-3 z-20">
+          <div className="absolute bottom-[max(92px,calc(80px+env(safe-area-inset-bottom,0px)))] right-3 sm:bottom-24 sm:right-4 flex flex-col items-center gap-2.5 sm:gap-3 z-20">
             <button
               type="button"
               onClick={() => handleSelectChannel('dashboard')}
               title="Event Smart Summary"
-              className="w-11 h-11 rounded-full bg-white/78 hover:bg-white/95 backdrop-blur-2xl backdrop-saturate-150 border border-slate-200/70 ring-1 ring-inset ring-white/85 shadow-[0_8px_22px_rgba(15,23,42,0.12)] flex items-center justify-center hover:scale-105 transition-all cursor-pointer"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/78 hover:bg-white/95 backdrop-blur-2xl backdrop-saturate-150 border border-slate-200/70 ring-1 ring-inset ring-white/85 shadow-[0_8px_22px_rgba(15,23,42,0.12)] flex items-center justify-center hover:scale-105 transition-all cursor-pointer"
             >
-              <Sparkles className="w-5 h-5 text-indigo-600" />
+              <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600" />
             </button>
 
             <button
               type="button"
               onClick={() => setIsQuickActionOpen(true)}
               title="Quick Add Task, Project, Team Member, Upcoming Event, or Expense"
-              className="w-14 h-14 rounded-full bg-[#249be5] hover:bg-[#1989cf] text-white shadow-[0_8px_22px_rgba(36,155,229,0.4)] flex items-center justify-center hover:scale-105 transition-transform cursor-pointer"
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#249be5] hover:bg-[#1989cf] text-white shadow-[0_8px_22px_rgba(36,155,229,0.4)] flex items-center justify-center hover:scale-105 transition-transform cursor-pointer"
             >
-              <MessageSquarePlus className="w-6 h-6 stroke-[2.2]" />
+              <MessageSquarePlus className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
             </button>
           </div>
 
@@ -4746,14 +4020,14 @@ export const EventManagementAppView: React.FC = () => {
             mobileShowDetail ? 'flex' : 'hidden lg:flex'
           }`}
         >
-          {/* Active Channel Frosted Glass Header */}
-          <header className="h-15 px-4 glass-header flex items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-3 min-w-0">
+          {/* Active Channel Frosted Glass Header (Optimized for mobile: zero button/title collision) */}
+          <header className="min-h-[60px] px-2.5 sm:px-4 py-2 pt-[max(8px,env(safe-area-inset-top,0px))] glass-header flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
               {/* Mobile Sidebar Drawer Back Button */}
               <button
                 type="button"
                 onClick={() => setMobileShowDetail(false)}
-                className="lg:hidden p-1.5 -ml-1 rounded-full text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/10 cursor-pointer"
+                className="lg:hidden w-9 h-9 -ml-1 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/10 cursor-pointer shrink-0"
                 title="Show Channels Sidebar"
                 aria-label="Show Channels Sidebar"
               >
@@ -4781,13 +4055,13 @@ export const EventManagementAppView: React.FC = () => {
               </button>
 
               <div
-                className={`w-10 h-10 rounded-full ${activeChannelMeta.circleBg} flex items-center justify-center shrink-0`}
+                className={`w-8 h-8 sm:w-10 sm:h-10 rounded-full ${activeChannelMeta.circleBg} flex items-center justify-center shrink-0 [&>svg]:w-4 [&>svg]:h-4 sm:[&>svg]:w-6 sm:[&>svg]:h-6`}
               >
                 {activeChannelMeta.icon}
               </div>
 
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1 min-w-0">
                   <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
                     {activeChannelMeta.title}
                   </h2>
@@ -4795,34 +4069,37 @@ export const EventManagementAppView: React.FC = () => {
                     <BadgeCheck className="w-4 h-4 text-[#3b82f6] fill-[#3b82f6] stroke-white shrink-0" />
                   )}
                 </div>
-                <p className="text-xs text-slate-500 truncate">
+                <p className="text-[11px] sm:text-xs text-slate-500 truncate">
                   {activeChannelMeta.subtitle}
                 </p>
               </div>
             </div>
 
             {/* Channel Contextual Primary Button + Kanso Role & Access Control */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {activeChannel === 'projects' && canManageAdmin && (
                 <button
                   type="button"
                   onClick={() => setShowAddProjectModal(true)}
-                  className="px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[34px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  aria-label="New Event"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>New Event</span>
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">New Event</span>
+                  <span className="sm:hidden">New</span>
                 </button>
               )}
               {activeChannel === 'teams' && canManageAdmin && (
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 sm:gap-2">
                   {!effectiveTeamsLocked && (
                     <button
                       type="button"
                       onClick={() => setShowAddMemberModal(true)}
-                      className="px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                      className="min-h-[34px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                      aria-label="Add Member"
                     >
-                      <UserPlus className="w-3.5 h-3.5" />
-                      <span>Add Member</span>
+                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline">Add Member</span>
                     </button>
                   )}
                   <button
@@ -4841,7 +4118,7 @@ export const EventManagementAppView: React.FC = () => {
                         ? 'Teams is Locked — Tap to Unlock for editing'
                         : 'Teams is Unlocked — Tap to Lock'
                     }
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`min-h-[34px] px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       effectiveTeamsLocked
                         ? 'bg-slate-800 hover:bg-slate-900 text-white'
                         : 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -4849,12 +4126,12 @@ export const EventManagementAppView: React.FC = () => {
                   >
                     {effectiveTeamsLocked ? (
                       <>
-                        <Lock className="w-3.5 h-3.5" />
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
                         <span className="hidden sm:inline">Locked</span>
                       </>
                     ) : (
                       <>
-                        <LockOpen className="w-3.5 h-3.5" />
+                        <LockOpen className="w-3.5 h-3.5 shrink-0" />
                         <span className="hidden sm:inline">Unlocked</span>
                       </>
                     )}
@@ -4870,7 +4147,7 @@ export const EventManagementAppView: React.FC = () => {
                       ? 'Garage delete protection is Locked — Click to Unlock'
                       : 'Garage is Unlocked — Click to Lock delete protection'
                   }
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`min-h-[34px] px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     effectiveGarageLocked
                       ? 'bg-slate-900 hover:bg-slate-800 text-white'
                       : 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -4878,12 +4155,12 @@ export const EventManagementAppView: React.FC = () => {
                 >
                   {effectiveGarageLocked ? (
                     <>
-                      <Lock className="w-3.5 h-3.5" />
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
                       <span className="hidden sm:inline">Locked</span>
                     </>
                   ) : (
                     <>
-                      <LockOpen className="w-3.5 h-3.5" />
+                      <LockOpen className="w-3.5 h-3.5 shrink-0" />
                       <span className="hidden sm:inline">Unlocked</span>
                     </>
                   )}
@@ -4893,56 +4170,191 @@ export const EventManagementAppView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowAddSessionModal(true)}
-                  className="px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[34px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  aria-label="Schedule Sync"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Schedule Sync</span>
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Schedule Sync</span>
+                  <span className="sm:hidden">Sync</span>
                 </button>
               )}
               {activeChannel === 'upcoming-events' && canManageAdmin && (
                 <button
                   type="button"
                   onClick={() => setShowAddSubEventModal(true)}
-                  className="px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[34px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  aria-label="Add Event"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Event</span>
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Add Event</span>
+                  <span className="sm:hidden">Add</span>
                 </button>
               )}
               {activeChannel === 'budget' && canManageAdmin && (
                 <button
                   type="button"
                   onClick={() => setShowAddBudgetModal(true)}
-                  className="px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[34px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  aria-label="Log Expense"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Log Expense</span>
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Log Expense</span>
+                  <span className="sm:hidden">Add</span>
                 </button>
               )}
               {activeChannel === 'venues' && canManageAdmin && (
                 <button
                   type="button"
                   onClick={() => setShowAddVenueModal(true)}
-                  className="px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[34px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  aria-label="Add Venue"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Venue</span>
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Add Venue</span>
+                  <span className="sm:hidden">Add</span>
                 </button>
               )}
 
-              {/* Unified Role, Invite & Join Access Button */}
+              {/* Live In-App Notifications Bell & Dropdown */}
+              <div className="relative shrink-0" ref={notifMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsNotifOpen((prev) => !prev);
+                  }}
+                  title="Notifications & Live Updates"
+                  aria-label="Notifications"
+                  aria-expanded={isNotifOpen}
+                  className="relative w-9 h-9 sm:w-8 sm:h-8 rounded-lg border border-slate-200/80 dark:border-white/15 bg-white/90 dark:bg-white/10 hover:bg-white dark:hover:bg-white/20 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <Bell className="w-4 h-4" />
+                  {totalUnreadNotifications > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-600 text-white text-[9px] font-bold flex items-center justify-center shadow-sm">
+                      {totalUnreadNotifications > 99
+                        ? '99+'
+                        : totalUnreadNotifications}
+                    </span>
+                  )}
+                </button>
+
+                {isNotifOpen && (
+                  <div className="fixed right-3 top-[60px] sm:absolute sm:right-0 sm:top-full sm:mt-2 w-[min(calc(100vw-1.5rem),340px)] max-h-[70vh] rounded-2xl glass-chrome border border-slate-200/80 dark:border-white/15 shadow-xl flex flex-col overflow-hidden z-50">
+                    <div className="px-3.5 py-2.5 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        Notifications
+                      </div>
+                      {unreadUpdatesCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={markAllUpdatesRead}
+                          className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto divide-y divide-slate-200/50 dark:divide-white/10">
+                      {teamAccess.pendingEmailInvites.map((inv) => (
+                        <button
+                          key={inv.code}
+                          type="button"
+                          onClick={() => {
+                            setIsNotifOpen(false);
+                            openAccessModal('join');
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left bg-emerald-50/70 dark:bg-emerald-500/10 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 transition-colors flex items-start gap-2.5 cursor-pointer"
+                        >
+                          <MailCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              Invite: {inv.eventTitle}
+                            </div>
+                            <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                              Tap to Accept or Deny in Settings
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+
+                      {activityLogs.length === 0 &&
+                      teamAccess.pendingEmailInvites.length === 0 ? (
+                        <div className="px-4 py-8 text-center space-y-1">
+                          <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                            No notifications yet
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            New events, assignments, and team updates appear here live.
+                          </p>
+                        </div>
+                      ) : (
+                        activityLogs.slice(0, 15).map((entry) => {
+                          const seenMs = Date.parse(lastSeenUpdatesAt) || 0;
+                          const isUnread =
+                            (Date.parse(entry.timestamp) || 0) > seenMs;
+                          return (
+                            <button
+                              key={entry.id}
+                              type="button"
+                              onClick={() =>
+                                handleOpenNotificationChannel(entry.channel)
+                              }
+                              className={`w-full px-3.5 py-2.5 text-left hover:bg-white/70 dark:hover:bg-white/10 transition-colors flex items-start gap-2.5 cursor-pointer ${
+                                isUnread
+                                  ? 'bg-emerald-50/40 dark:bg-emerald-500/8'
+                                  : ''
+                              }`}
+                            >
+                              <span
+                                className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                                  isUnread
+                                    ? 'bg-emerald-500'
+                                    : 'bg-slate-300 dark:bg-slate-600'
+                                }`}
+                              />
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                                    {entry.actorRole === 'admin'
+                                      ? 'Admin'
+                                      : 'Manager'}{' '}
+                                    · {entry.actorName}
+                                  </span>
+                                  <span className="text-[10px] text-slate-400 shrink-0">
+                                    {formatActivityTimestamp(entry.timestamp, nowTick)}
+                                  </span>
+                                </div>
+                                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                                  {entry.title}
+                                </div>
+                                {entry.detail && (
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-snug">
+                                    {entry.detail}
+                                  </div>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Role & Groups / Invites Button (opens Settings -> Groups & Invites) */}
               <button
                 type="button"
-                onClick={() => openAccessModal()}
-                title="Manage Team Invites, Join Code, or Switch Device Role"
-                className={`relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                onClick={() => openSettingsWithTab('invites')}
+                title="Open Groups & Gmail Invites in Settings"
+                className={`relative min-h-[34px] inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   teamAccess.effectiveRole === 'admin'
                     ? 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
                     : 'border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100/70'
                 }`}
               >
                 <Shield className="w-3.5 h-3.5 shrink-0" />
-                <span className="capitalize">
+                <span className="hidden min-[400px]:inline capitalize">
                   {teamAccess.effectiveRole}
                 </span>
                 {teamAccess.effectiveRole !== 'admin' &&
@@ -4952,14 +4364,16 @@ export const EventManagementAppView: React.FC = () => {
                     </span>
                   )}
                 {teamAccess.pendingEmailInvites.length > 0 && (
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                  <span className="min-w-[16px] h-4 px-1 rounded-full bg-emerald-600 text-white text-[9px] font-bold flex items-center justify-center shrink-0">
+                    {teamAccess.pendingEmailInvites.length}
+                  </span>
                 )}
               </button>
             </div>
           </header>
 
           {/* Scrollable Channel Conversation / Interactive Light Workspace */}
-          <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-5 space-y-4">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 space-y-3.5 sm:space-y-4">
             {isInitialCloudLoading && !activeEvent ? (
               <div className="max-w-md mx-auto my-20 p-6 rounded-3xl glass-surface text-center space-y-2">
                 <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">
@@ -5051,63 +4465,62 @@ export const EventManagementAppView: React.FC = () => {
               <>
             {/* Date Header */}
             <div className="flex justify-center">
-              <span className="text-[11px] text-slate-500 font-medium">
+              <span className="text-[11px] text-slate-500 font-medium text-center px-2">
                 {activeEvent?.title} · {activeEvent?.date || stats.primaryVenueDate}
               </span>
             </div>
 
-            {/* Method 2 Auto-Discovered Pending Email Invite Strip */}
+            {/* Pending Gmail Invite Strip (opens Settings to Accept or Deny) */}
             {teamAccess.pendingEmailInvites.length > 0 && (
-              <div className="max-w-4xl mx-auto rounded-xl border border-emerald-200 bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs text-slate-800 min-w-0">
+              <div className="max-w-4xl mx-auto rounded-xl border border-emerald-200 bg-white p-3 sm:px-4 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs text-slate-800 min-w-0 flex-1">
                   <MailCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span className="truncate">
+                  <span className="min-w-0 leading-snug">
                     You have{' '}
                     <strong className="font-semibold">
                       {teamAccess.pendingEmailInvites.length}
                     </strong>{' '}
-                    pre-approved event invite
-                    {teamAccess.pendingEmailInvites.length > 1 ? 's' : ''} ready
-                    to join.
+                    pending Gmail invite
+                    {teamAccess.pendingEmailInvites.length > 1 ? 's' : ''} — open Settings to Accept or Deny.
                   </span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => openAccessModal('join')}
-                  className="px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                  onClick={() => openSettingsWithTab('invites')}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  Review &amp; Join
+                  Open Settings
                 </button>
               </div>
             )}
 
-            {/* Active Shared Cloud Session Strip (Manager joined via Invite) */}
+            {/* Active Shared Group Strip (Manager joined via Gmail invite) */}
             {teamAccess.isJoinedSharedSession && teamAccess.activeJoinedRef && (
-              <div className="max-w-4xl mx-auto rounded-xl border border-slate-200 bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="max-w-4xl mx-auto rounded-xl border border-slate-200 bg-white p-3 sm:px-4 sm:py-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs text-slate-700 min-w-0">
-                  <KeyRound className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                   <span className="truncate">
-                    Shared Event · Signed in as{' '}
+                    Group ·{' '}
                     <strong className="font-semibold capitalize text-slate-900">
                       {teamAccess.activeJoinedRef.role}
                     </strong>{' '}
                     ({teamAccess.activeJoinedRef.memberName})
                   </span>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => openAccessModal('join')}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer whitespace-nowrap"
+                    onClick={() => openSettingsWithTab('invites')}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer whitespace-nowrap"
                   >
-                    Workspaces
+                    Groups / Exit
                   </button>
                   <button
                     type="button"
-                    onClick={() => teamAccess.setActiveJoinedRef(null)}
-                    className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium cursor-pointer whitespace-nowrap"
+                    onClick={handleReturnToOwnWorkspace}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium cursor-pointer whitespace-nowrap"
                   >
-                    Return to My Workspace
+                    My Workspace
                   </button>
                 </div>
               </div>
@@ -5115,14 +4528,40 @@ export const EventManagementAppView: React.FC = () => {
 
             {/* Shared Sync / Revocation Notice */}
             {teamAccess.sharedSyncError && (
-              <div className="max-w-4xl mx-auto rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-800">
-                <span>{teamAccess.sharedSyncError}</span>
+              <div className="max-w-4xl mx-auto rounded-xl border border-rose-200 bg-rose-50 p-3 sm:px-4 sm:py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-800">
+                <span className="flex-1 min-w-[180px]">{teamAccess.sharedSyncError}</span>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => teamAccess.clearSharedSyncError()}
+                    className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white text-rose-700 font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    Dismiss
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleReturnToOwnWorkspace}
+                    className="px-2.5 py-1.5 rounded-lg bg-rose-700 text-white font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    My Workspace
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Owner Cloud Sync Error Notice */}
+            {syncError && !teamAccess.isJoinedSharedSession && (
+              <div className="max-w-4xl mx-auto rounded-xl border border-amber-200 bg-amber-50 p-3 sm:px-4 sm:py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                <div className="flex items-center gap-2 flex-1 min-w-[180px]">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Cloud sync error: {syncError}</span>
+                </div>
                 <button
                   type="button"
-                  onClick={() => teamAccess.setActiveJoinedRef(null)}
-                  className="px-2.5 py-1 rounded-lg bg-rose-700 text-white font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                  onClick={() => clearSyncError()}
+                  className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-900 font-semibold cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  Return to My Workspace
+                  Dismiss
                 </button>
               </div>
             )}
@@ -5148,38 +4587,36 @@ export const EventManagementAppView: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {canManageOps && (
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      {canManageAdmin && (
                         <>
                           <button
                             type="button"
                             onClick={() => setShowAddSubEventModal(true)}
-                            className="px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                            className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            + Upcoming
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowAddProjectModal(true)}
+                            className="px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                           >
                             + Event
                           </button>
                           <button
                             type="button"
-                            onClick={() => setShowAddProjectModal(true)}
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                            onClick={handleOpenSettingsInvites}
+                            className="px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                           >
-                            + Project
+                            Invite Team
                           </button>
                         </>
-                      )}
-                      {canManageAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => openAccessModal('invite')}
-                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                        >
-                          Invite Team
-                        </button>
                       )}
                       <button
                         type="button"
                         onClick={() => handleSelectChannel('garage')}
-                        className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                        className="px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                       >
                         Garage
                       </button>
@@ -5211,21 +4648,20 @@ export const EventManagementAppView: React.FC = () => {
                         </button>
                       </div>
 
-                      {myTeamMemberProfile && (
-                        <button
-                          type="button"
-                          onClick={handleToggleMyShiftStatus}
-                          className={`px-3 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      {myTeamMemberProfile ? (
+                        <span
+                          className={`px-3 py-1 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 ${
                             myTeamMemberProfile.availability === 'On Site'
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100/70'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                              : 'border-slate-200 bg-white text-slate-700'
                           }`}
                         >
-                          Shift: {myTeamMemberProfile.availability} · Tap to{' '}
-                          {myTeamMemberProfile.availability === 'On Site'
-                            ? 'Check Out'
-                            : 'Check In On Site'}
-                        </button>
+                          Status: {myTeamMemberProfile.availability}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-medium text-amber-700">
+                          Waiting for Admin to add you in Teams &amp; assign an Event
+                        </span>
                       )}
                     </div>
                   )}
@@ -5253,15 +4689,15 @@ export const EventManagementAppView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleSelectChannel('tasks')}
-                      className="p-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
+                      className="p-3 sm:p-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer min-w-0"
                     >
-                      <div className="text-[11px] font-medium text-slate-500">
+                      <div className="text-[11px] font-medium text-slate-500 truncate">
                         Assigned Tasks
                       </div>
-                      <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-1">
+                      <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 mt-1">
                         {stats.activeAssignedTasks}
                       </div>
-                      <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
+                      <div className="text-[10.5px] sm:text-[11px] text-slate-500 font-mono tabular-nums mt-0.5 truncate">
                         {stats.doneAssignedTasks} completed
                       </div>
                     </button>
@@ -5269,34 +4705,34 @@ export const EventManagementAppView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleSelectChannel('projects')}
-                      className="p-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
+                      className="p-3 sm:p-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer min-w-0"
                     >
-                      <div className="text-[11px] font-medium text-slate-500">
+                      <div className="text-[11px] font-medium text-slate-500 truncate">
                         Projects
                       </div>
-                      <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-1">
+                      <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 mt-1">
                         {stats.activeProjectsCount}
                       </div>
-                      <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
-                        {stats.confirmedSubEventsCount}/{stats.totalSubEventsCount} events confirmed
+                      <div className="text-[10.5px] sm:text-[11px] text-slate-500 font-mono tabular-nums mt-0.5 truncate">
+                        {stats.confirmedSubEventsCount}/{stats.totalSubEventsCount} confirmed
                       </div>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleSelectChannel('teams')}
-                      className="p-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
+                      className="p-3 sm:p-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer min-w-0"
                     >
-                      <div className="text-[11px] font-medium text-slate-500">
+                      <div className="text-[11px] font-medium text-slate-500 truncate">
                         Team &amp; Garage
                       </div>
-                      <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-1">
+                      <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 mt-1">
                         {stats.onSiteTeamCount}/{stats.teamCount}
                       </div>
-                      <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
-                        {`${stats.availableGarageCount}/${stats.totalGarageCount} tools ready${
+                      <div className="text-[10.5px] sm:text-[11px] text-slate-500 font-mono tabular-nums mt-0.5 truncate">
+                        {`${stats.availableGarageCount}/${stats.totalGarageCount} ready${
                           stats.garageIssuesCount > 0
-                            ? ` · ${stats.garageIssuesCount} health alert${
+                            ? ` · ${stats.garageIssuesCount} alert${
                                 stats.garageIssuesCount > 1 ? 's' : ''
                               }`
                             : ''
@@ -5308,21 +4744,18 @@ export const EventManagementAppView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleSelectChannel('budget')}
-                        className="p-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
+                        className="p-3 sm:p-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer min-w-0"
                       >
-                        <div className="text-[11px] font-medium text-slate-500">
+                        <div className="text-[11px] font-medium text-slate-500 truncate">
                           Budget Spent
                         </div>
-                        <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-1">
+                        <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-slate-900 mt-1 truncate">
                           {currencySymbol}
                           {stats.spentBudget.toLocaleString('en-IN')}
                         </div>
-                        <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
+                        <div className="text-[10.5px] sm:text-[11px] text-slate-500 font-mono tabular-nums mt-0.5 truncate">
                           {stats.budgetPercent}% of {currencySymbol}
                           {stats.totalBudget.toLocaleString('en-IN')}
-                          {stats.upcomingBalanceTotal > 0
-                            ? ` · Bal ${currencySymbol}${stats.upcomingBalanceTotal.toLocaleString('en-IN')}`
-                            : ''}
                         </div>
                       </button>
                     ) : (
@@ -5376,10 +4809,10 @@ export const EventManagementAppView: React.FC = () => {
                         return (
                           <div
                             key={task.id}
-                            className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-rose-50/30 transition-colors"
+                            className="px-3.5 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 hover:bg-rose-50/30 transition-colors"
                           >
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-slate-900 truncate">
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold text-slate-900 leading-snug">
                                 {task.title}
                               </div>
                               <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -5404,14 +4837,14 @@ export const EventManagementAppView: React.FC = () => {
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-3 shrink-0">
+                            <div className="flex items-center justify-between sm:justify-end gap-2.5 sm:gap-3 shrink-0">
                               <span className="text-[11px] font-mono tabular-nums font-semibold text-rose-700">
                                 {status.label}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => handleToggleTask(task.id)}
-                                className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#1daa61] hover:text-[#1daa61] text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer"
+                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#1daa61] hover:text-[#1daa61] text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
                               >
                                 Mark Done
                               </button>
@@ -5453,10 +4886,10 @@ export const EventManagementAppView: React.FC = () => {
                           return (
                             <div
                               key={task.id}
-                              className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                              className="px-3.5 sm:px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 hover:bg-slate-50/70 transition-colors"
                             >
-                              <div className="min-w-0">
-                                <div className="text-xs font-medium text-slate-900 truncate">
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-medium text-slate-900 leading-snug">
                                   {task.title}
                                 </div>
                                 <div className="text-[11px] text-slate-500 mt-0.5 truncate">
@@ -5465,7 +4898,7 @@ export const EventManagementAppView: React.FC = () => {
                                   {task.projectName ? ` · ${task.projectName}` : ''}
                                 </div>
                               </div>
-                              <div className="flex items-center gap-3 shrink-0">
+                              <div className="flex items-center justify-between sm:justify-end gap-2.5 sm:gap-3 shrink-0">
                                 <span
                                   className={`text-[11px] font-mono tabular-nums font-medium ${
                                     status.isDueSoon
@@ -5478,7 +4911,7 @@ export const EventManagementAppView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => handleToggleTask(task.id)}
-                                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#1daa61] hover:text-[#1daa61] text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer"
+                                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#1daa61] hover:text-[#1daa61] text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
                                 >
                                   Done
                                 </button>
@@ -5683,12 +5116,14 @@ export const EventManagementAppView: React.FC = () => {
                     <div className="grid grid-cols-2 divide-y divide-slate-100">
                       {channelRows
                         .filter((c) => c.id !== 'dashboard')
-                        .map((item) => (
+                        .map((item, idx) => (
                           <button
                             key={item.id}
                             type="button"
                             onClick={() => handleSelectChannel(item.id)}
-                            className="px-4 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition-colors cursor-pointer border-r border-slate-100 last:border-r-0"
+                            className={`min-h-[44px] px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition-colors cursor-pointer ${
+                              idx % 2 === 0 ? 'border-r border-slate-100' : ''
+                            }`}
                           >
                             <span className="text-xs font-medium text-slate-800 truncate">
                               {item.title}
@@ -6234,56 +5669,58 @@ export const EventManagementAppView: React.FC = () => {
                     </div>
                   </div>
 
-                  <form
-                    onSubmit={handleAddAssignedTask}
-                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1"
-                  >
-                    <input
-                      type="text"
-                      value={newAssignedTitle}
-                      onChange={(e) => setNewAssignedTitle(e.target.value)}
-                      placeholder="New assigned task..."
-                      className="sm:col-span-6 px-3 py-2 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-900 focus:bg-white focus:outline-none"
-                    />
-                    <input
-                      type="text"
-                      value={newAssignedOwner}
-                      onChange={(e) => setNewAssignedOwner(e.target.value)}
-                      placeholder="Assignee name"
-                      className="sm:col-span-3 px-3 py-2 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-900 focus:bg-white focus:outline-none"
-                    />
-                    <select
-                      value={newAssignedPriority}
-                      onChange={(e) =>
-                        setNewAssignedPriority(
-                          e.target.value as 'High' | 'Medium' | 'Low'
-                        )
-                      }
-                      className="sm:col-span-1 px-2 py-2 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-700"
+                  {canManageAdmin && (
+                    <form
+                      onSubmit={handleAddAssignedTask}
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1"
                     >
-                      <option value="High">High</option>
-                      <option value="Medium">Med</option>
-                      <option value="Low">Low</option>
-                    </select>
-                    <button
-                      type="submit"
-                      disabled={!newAssignedTitle.trim()}
-                      className="sm:col-span-2 px-3 py-2 rounded-xl bg-[#0ea5e9] hover:bg-sky-600 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
-                    >
-                      Assign
-                    </button>
-                  </form>
+                      <input
+                        type="text"
+                        value={newAssignedTitle}
+                        onChange={(e) => setNewAssignedTitle(e.target.value)}
+                        placeholder="New assigned task..."
+                        className="sm:col-span-6 px-3 py-2 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-900 focus:bg-white focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={newAssignedOwner}
+                        onChange={(e) => setNewAssignedOwner(e.target.value)}
+                        placeholder="Assignee name"
+                        className="sm:col-span-3 px-3 py-2 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-900 focus:bg-white focus:outline-none"
+                      />
+                      <select
+                        value={newAssignedPriority}
+                        onChange={(e) =>
+                          setNewAssignedPriority(
+                            e.target.value as 'High' | 'Medium' | 'Low'
+                          )
+                        }
+                        className="sm:col-span-1 px-2 py-2 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-700"
+                      >
+                        <option value="High">High</option>
+                        <option value="Medium">Med</option>
+                        <option value="Low">Low</option>
+                      </select>
+                      <button
+                        type="submit"
+                        disabled={!newAssignedTitle.trim()}
+                        className="sm:col-span-2 px-3 py-2 rounded-xl bg-[#0ea5e9] hover:bg-sky-600 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Assign
+                      </button>
+                    </form>
+                  )}
                 </div>
 
                 <div className="glass-surface rounded-3xl divide-y divide-slate-900/[0.06] overflow-hidden">
                   {assignedTasksList.map((task) => (
                     <div
                       key={task.id}
-                      className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors"
+                      className="px-3.5 sm:px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 hover:bg-slate-50 transition-colors"
                     >
                       <div className="min-w-0 flex-1">
                         <div
-                          className={`text-xs sm:text-sm font-semibold ${
+                          className={`text-xs sm:text-sm font-semibold leading-snug ${
                             task.status === 'Done'
                               ? 'line-through text-slate-400'
                               : 'text-slate-900'
@@ -6291,7 +5728,7 @@ export const EventManagementAppView: React.FC = () => {
                         >
                           {task.title}
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                           <span className="font-medium text-slate-700">
                             {task.assignee}
                           </span>
@@ -6312,28 +5749,44 @@ export const EventManagementAppView: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleCycleAssignedStatus(task.id)}
-                          className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                            task.status === 'Done'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : task.status === 'In Progress'
-                              ? 'bg-sky-100 text-sky-800'
-                              : 'bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          {task.status}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteAssignedTask(task.id)}
-                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                          title="Delete task"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                      <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                        {canManageAdmin ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleCycleAssignedStatus(task.id)}
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
+                                task.status === 'Done'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : task.status === 'In Progress'
+                                  ? 'bg-sky-100 text-sky-800'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {task.status}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteAssignedTask(task.id)}
+                              className="p-2 text-slate-400 hover:text-rose-600 cursor-pointer"
+                              title="Delete task"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        ) : (
+                          <span
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
+                              task.status === 'Done'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : task.status === 'In Progress'
+                                ? 'bg-sky-100 text-sky-800'
+                                : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {task.status}
+                          </span>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -6441,25 +5894,15 @@ export const EventManagementAppView: React.FC = () => {
                           </div>
 
                           <div className="flex items-center gap-1.5 shrink-0">
-                            {canManageOps ? (
+                            {canManageAdmin ? (
                               <>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    isEditingProj
-                                      ? setEditingProjectId(null)
-                                      : handleStartEditProject(proj)
-                                  }
-                                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                <span
+                                  className="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-semibold inline-flex items-center gap-1"
+                                  title="Assigned events are locked from editing"
                                 >
-                                  <Pencil className="w-3 h-3" />
-                                  <span>
-                                    {isEditingProj
-                                      ? 'Close'
-                                      : 'Edit & Assign Team'}
-                                  </span>
-                                </button>
-
+                                  <Lock className="w-3 h-3" />
+                                  <span>Locked</span>
+                                </span>
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -6474,6 +5917,7 @@ export const EventManagementAppView: React.FC = () => {
                                   type="button"
                                   onClick={() => handleDeleteProject(proj.id)}
                                   className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                  title="Remove event"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -6596,8 +6040,8 @@ export const EventManagementAppView: React.FC = () => {
                           )}
                         </div>
 
-                        {/* Inline Editor: Edit Event Details + Select Manager & Workers from Teams */}
-                        {isEditingProj && (
+                        {/* Inline Editor disabled once assigned (Admin only safety guard) */}
+                        {canManageAdmin && isEditingProj && (
                           <div className="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-200 space-y-3">
                             <div className="text-xs font-bold text-indigo-950">
                               Edit Event &amp; Assign Manager / Workers from Teams
@@ -6755,14 +6199,15 @@ export const EventManagementAppView: React.FC = () => {
 
                     {/* Corner Lock / Unlock Option + Invite & Edit Buttons (Admin only) */}
                     {canManageAdmin && (
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                         <button
                           type="button"
                           onClick={() => openSettingsWithTab('invites')}
-                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          className="px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                         >
                           <UserPlus className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Invite by Gmail</span>
+                          <span>Invite</span>
+                          <span className="hidden sm:inline">by Gmail</span>
                         </button>
 
                         {!effectiveTeamsLocked && (
@@ -6772,9 +6217,9 @@ export const EventManagementAppView: React.FC = () => {
                               onClick={() =>
                                 setShowNewCategoryInput((prev) => !prev)
                               }
-                              className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                              className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer whitespace-nowrap"
                             >
-                              + New Category
+                              + Category
                             </button>
                             <button
                               type="button"
@@ -6784,9 +6229,9 @@ export const EventManagementAppView: React.FC = () => {
                                 }
                                 setShowAddMemberModal(true);
                               }}
-                              className="px-3 py-1.5 rounded-lg bg-[#ec4899] hover:bg-pink-600 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                              className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#ec4899] hover:bg-pink-600 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                             >
-                              + Add Member
+                              + Member
                             </button>
                           </>
                         )}
@@ -6801,7 +6246,7 @@ export const EventManagementAppView: React.FC = () => {
                               return next;
                             });
                           }}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                             effectiveTeamsLocked
                               ? 'bg-slate-900 hover:bg-slate-800 text-white'
                               : 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -6815,12 +6260,14 @@ export const EventManagementAppView: React.FC = () => {
                           {effectiveTeamsLocked ? (
                             <>
                               <Lock className="w-3.5 h-3.5" />
-                              <span>Locked · Unlock</span>
+                              <span className="sm:hidden">Locked</span>
+                              <span className="hidden sm:inline">Locked · Unlock</span>
                             </>
                           ) : (
                             <>
                               <LockOpen className="w-3.5 h-3.5" />
-                              <span>Unlocked · Lock</span>
+                              <span className="sm:hidden">Unlocked</span>
+                              <span className="hidden sm:inline">Unlocked · Lock</span>
                             </>
                           )}
                         </button>
@@ -7322,12 +6769,14 @@ export const EventManagementAppView: React.FC = () => {
                               {effectiveGarageLocked ? (
                                 <>
                                   <Lock className="w-3.5 h-3.5" />
-                                  <span>Delete Locked · Unlock</span>
+                                  <span className="sm:hidden">Locked</span>
+                                  <span className="hidden sm:inline">Delete Locked · Unlock</span>
                                 </>
                               ) : (
                                 <>
                                   <LockOpen className="w-3.5 h-3.5" />
-                                  <span>Unlocked · Lock</span>
+                                  <span className="sm:hidden">Unlocked</span>
+                                  <span className="hidden sm:inline">Unlocked · Lock</span>
                                 </>
                               )}
                             </button>
@@ -7572,18 +7021,20 @@ export const EventManagementAppView: React.FC = () => {
                                 >
                                   {tool.health}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleUpdateGarageToolHealth(
-                                      tool.id,
-                                      'Good'
-                                    )
-                                  }
-                                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#1daa61] hover:text-[#1daa61] text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                                >
-                                  Mark Good
-                                </button>
+                                {canManageAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateGarageToolHealth(
+                                        tool.id,
+                                        'Good'
+                                      )
+                                    }
+                                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#1daa61] hover:text-[#1daa61] text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                                  >
+                                    Mark Good
+                                  </button>
+                                )}
                               </div>
                             </div>
                           );
@@ -7620,13 +7071,13 @@ export const EventManagementAppView: React.FC = () => {
                         <div>
                           <h3 className="text-sm font-bold text-slate-900">
                             {myGaragePermission === 'tools'
-                              ? 'Request Tools for Your Event'
+                              ? 'View & Request Tools for Your Assigned Event'
                               : 'Garage View Access Only'}
                           </h3>
                           <p className="text-xs text-slate-500 mt-0.5">
                             {myGaragePermission === 'tools'
-                              ? 'Pick an assigned Event, add available tools below, and send a request for Admin approval.'
-                              : 'You have View permission only. Ask the Event Admin to switch your Garage permission to Request Tools in Teams.'}
+                              ? 'Browse tools (read-only), tap + Request to add items, then submit to the Admin. Once approved, your event is Ready to Ship to the location.'
+                              : 'Waiting for the Admin to assign an Event to you. Once assigned, you can view and request tools here.'}
                           </p>
                         </div>
                         <span
@@ -7637,8 +7088,8 @@ export const EventManagementAppView: React.FC = () => {
                           }`}
                         >
                           {myGaragePermission === 'tools'
-                            ? 'Permission: Tools'
-                            : 'Permission: View'}
+                            ? 'View & Request Tools'
+                            : 'View Only'}
                         </span>
                       </div>
 
@@ -7715,7 +7166,7 @@ export const EventManagementAppView: React.FC = () => {
                                       onClick={handleSubmitToolRequest}
                                       className="px-3.5 py-1.5 rounded-xl bg-[#1daa61] hover:bg-[#178f51] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
                                     >
-                                      Request Tools for Approval
+                                      Submit Request to Admin
                                     </button>
                                   </div>
                                 </div>
@@ -7824,7 +7275,7 @@ export const EventManagementAppView: React.FC = () => {
                                           onClick={() => handleApproveToolRequest(req)}
                                           className="px-3 py-1.5 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-[11px] font-bold cursor-pointer"
                                         >
-                                          Approve &amp; Issue
+                                          Approve &amp; Ready to Ship
                                         </button>
                                         <button
                                           type="button"
@@ -9095,7 +8546,7 @@ export const EventManagementAppView: React.FC = () => {
 
           {/* Bottom Frosted Glass Message Composer Bar */}
           {(activeEvent || teamAccess.isJoinedSharedSession) && (
-          <footer className="p-3 glass-header border-t border-white/70 dark:border-white/10 border-b-0 shrink-0">
+          <footer className="p-2.5 sm:p-3 pb-[max(12px,env(safe-area-inset-bottom,0px))] glass-header border-t border-white/70 dark:border-white/10 border-b-0 shrink-0">
             <form
               onSubmit={handleSendQuickChatMessage}
               className="max-w-2xl mx-auto flex items-center gap-2"
@@ -9113,7 +8564,7 @@ export const EventManagementAppView: React.FC = () => {
                     ? 'Type a new tool or equipment name and press Enter to add...'
                     : `Message ${activeChannelMeta.title} channel...`
                 }
-                className="flex-1 px-4 py-2.5 rounded-full glass-inset text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-[#25d366]"
+                className="flex-1 min-w-0 px-3.5 sm:px-4 py-2.5 rounded-full glass-inset text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-[#25d366]"
               />
               <button
                 type="submit"
@@ -9922,6 +9373,9 @@ export const EventManagementAppView: React.FC = () => {
         teamMembers={teamMembersList}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
         teamAccess={teamAccess}
+        onOpenSettingsInvites={handleOpenSettingsInvites}
+        onRemoveJoinedMember={handleRemoveJoinedMember}
+        onReturnToOwnWorkspace={handleReturnToOwnWorkspace}
       />
 
       {/* Explicit Confirmation Modal for Google Calendar Create / Update / Delete */}
@@ -9944,8 +9398,74 @@ export const EventManagementAppView: React.FC = () => {
           teamAccess,
           onAddWorkerByName: handleAddWorkerByName,
           onOpenTeamsChannel: () => handleSelectChannel('teams'),
+          onRemoveJoinedMember: handleRemoveJoinedMember,
+          onSwitchToAdmin: handleSwitchToAdminFromSettings,
+          onReturnToOwnWorkspace: handleReturnToOwnWorkspace,
         }}
       />
+
+      {/* Live Real-Time In-App Notification Toast */}
+      {liveToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-[max(14px,env(safe-area-inset-top,0px))] left-3 right-3 sm:left-auto sm:right-4 sm:w-[340px] z-[70] rounded-2xl glass-chrome border border-emerald-200/80 dark:border-emerald-500/30 shadow-xl p-3 flex items-start gap-2.5"
+        >
+          <div className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+            {liveToast.kind === 'invite' ? (
+              <MailCheck className="w-4 h-4" />
+            ) : (
+              <Bell className="w-4 h-4" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1 space-y-0.5">
+            {liveToast.actorLabel && (
+              <div className="text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                {liveToast.actorLabel} · Live Update
+              </div>
+            )}
+            <div className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug">
+              {liveToast.title}
+            </div>
+            <div className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 leading-snug">
+              {liveToast.subtitle}
+            </div>
+            <div className="pt-1 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (liveToast.kind === 'invite') {
+                    setLiveToast(null);
+                    openAccessModal('join');
+                  } else if (liveToast.channel) {
+                    handleOpenNotificationChannel(liveToast.channel);
+                  } else {
+                    setLiveToast(null);
+                  }
+                }}
+                className="px-2.5 py-1 rounded-lg bg-[#1daa61] hover:bg-[#178f51] text-white text-[11px] font-semibold cursor-pointer"
+              >
+                {liveToast.kind === 'invite' ? 'Open Settings' : 'View'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLiveToast(null)}
+                className="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLiveToast(null)}
+            aria-label="Close notification"
+            className="w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

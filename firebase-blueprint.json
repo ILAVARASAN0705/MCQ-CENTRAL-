@@ -169,11 +169,13 @@
         "eventTitle": { "type": "string", "maxLength": 200, "description": "Display title of the event" },
         "role": { "type": "string", "enum": ["manager"], "description": "Assigned role on join (Manager only)" },
         "memberName": { "type": "string", "maxLength": 120, "description": "Assigned manager name" },
-        "invitedEmail": { "type": "string", "maxLength": 200, "description": "Optional lowercase email for pre-approval" },
-        "active": { "type": "boolean", "description": "Whether this invite can currently be claimed" },
+        "invitedEmail": { "type": "string", "maxLength": 200, "description": "Lowercase Gmail address for direct in-app invite" },
+        "active": { "type": "boolean", "description": "Whether this invite is currently pending and can be accepted or denied" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"], "description": "Current invite response status" },
         "createdAt": { "type": "string", "maxLength": 60, "description": "ISO creation timestamp" },
-        "claimedByUid": { "type": "string", "maxLength": 128, "description": "UID that claimed the invite" },
-        "claimedAt": { "type": "string", "maxLength": 60, "description": "ISO claim timestamp" }
+        "claimedByUid": { "type": "string", "maxLength": 128, "description": "UID that accepted the invite" },
+        "claimedAt": { "type": "string", "maxLength": 60, "description": "ISO acceptance timestamp" },
+        "declinedAt": { "type": "string", "maxLength": 60, "description": "ISO decline timestamp" }
       },
       "required": ["code", "ownerId", "eventId", "eventTitle", "role", "memberName", "active"]
     },

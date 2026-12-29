@@ -605,6 +605,19 @@ export function useEventWorkspaceSync({
               },
               (subKey, subErr) => {
                 console.warn(`Subcollection sync issue (${eventId}/${subKey}):`, subErr);
+                const label =
+                  subKey === 'toolRequests'
+                    ? 'Garage tool requests'
+                    : subKey === 'chatNotes'
+                    ? 'Channel notes'
+                    : subKey === 'activityLogs'
+                    ? 'Activity updates'
+                    : subKey === 'guests'
+                    ? 'Guests'
+                    : 'Checklist tasks';
+                setSyncError(
+                  `Unable to sync ${label}. Please check your connection or permissions and refresh.`
+                );
               }
             );
             subUnsubsByEventRef.current.set(eventId, subUnsub);
@@ -761,6 +774,7 @@ export function useEventWorkspaceSync({
     isSeedingSample,
     syncStatus,
     syncError,
+    clearSyncError: () => setSyncError(null),
     isCloudAccount: Boolean(authUser && !authUser.isAnonymous),
     userEmail: authUser?.email || null,
   };

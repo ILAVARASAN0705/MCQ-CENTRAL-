@@ -107,7 +107,7 @@ interface AppContextValue {
   glassClarity: GlassClarity;
   setGlassClarity: (clarity: GlassClarity) => void;
 
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: () => Promise<{ success: boolean; error?: string }>;
   signInWithAccount: (params: {
     mode: 'signin' | 'signup';
     email: string;
@@ -263,45 +263,127 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsAuthModalOpen(false);
   }, []);
 
-  const signInWithGoogle = useCallback(async () => {
-    const gsi = (window as { google?: { accounts?: { oauth2?: { initTokenClient: (cfg: unknown) => { requestAccessToken: () => void } } } } }).google?.accounts?.oauth2;
+  const signInWithGoogle = useCallback(async (): Promise<{
+    success: boolean;
+    error?: string;
+  }> => {
+    const formatAuthError = (err: unknown): string => {
+      const code = String((err as { code?: string })?.code || '');
+      if (code === 'auth/popup-blocked') {
+        return 'Popup was blocked by your browser. Please allow popups and try again.';
+      }
+      if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
+        return 'Google sign-in was cancelled. Please try again.';
+      }
+      if (code === 'auth/unauthorized-domain') {
+        return 'This domain is not authorized for Google Sign-In in Firebase Console.';
+      }
+      if (code === 'auth/network-request-failed') {
+        return 'Network error during Google sign-in. Check your connection and try again.';
+      }
+      if (code === 'auth/operation-not-allowed') {
+        return 'Google Sign-In is not enabled in Firebase Authentication.';
+      }
+      return err instanceof Error && err.message
+        ? err.message
+        : 'Google sign-in failed. Please try again.';
+    };
+
+    const runFirebasePopup = async (): Promise<{
+      success: boolean;
+      error?: string;
+    }> => {
+      try {
+        const result = await signInWithPopup(auth, googleProvider);
+        applySignedInUser(result.user);
+        return { success: true };
+      } catch (err) {
+        console.error('Google sign in popup error:', err);
+        return { success: false, error: formatAuthError(err) };
+      }
+    };
+
+    const gsi = (
+      window as {
+        google?: {
+          accounts?: {
+            oauth2?: {
+              initTokenClient: (cfg: {
+                client_id: string;
+                scope: string;
+                prompt?: string;
+                callback: (tokenResponse: {
+                  access_token?: string;
+                  error?: string;
+                  error_description?: string;
+                }) => void;
+                error_callback?: (error: { type?: string; message?: string }) => void;
+              }) => { requestAccessToken: () => void };
+            };
+          };
+        };
+      }
+    ).google?.accounts?.oauth2;
+
     if (gsi && firebaseConfig.oAuthClientId) {
-      return new Promise<void>((resolve) => {
+      return new Promise<{ success: boolean; error?: string }>((resolve) => {
+        let settled = false;
+        const finish = (res: { success: boolean; error?: string }) => {
+          if (settled) return;
+          settled = true;
+          resolve(res);
+        };
+
         try {
           const tokenClient = gsi.initTokenClient({
             client_id: firebaseConfig.oAuthClientId,
             scope: 'openid email profile',
             prompt: 'select_account',
-            callback: async (tokenResponse: { access_token?: string }) => {
-              if (tokenResponse && tokenResponse.access_token) {
-                try {
-                  const credential = GoogleAuthProvider.credential(
-                    null,
-                    tokenResponse.access_token
-                  );
-                  const result = await signInWithCredential(auth, credential);
-                  applySignedInUser(result.user);
-                } catch (credErr) {
-                  console.error('Firebase credential sign-in error:', credErr);
-                }
+            callback: async (tokenResponse) => {
+              if (tokenResponse?.error || !tokenResponse?.access_token) {
+                const fallback = await runFirebasePopup();
+                finish(fallback);
+                return;
               }
-              resolve();
+              try {
+                const credential = GoogleAuthProvider.credential(
+                  null,
+                  tokenResponse.access_token
+                );
+                const result = await signInWithCredential(auth, credential);
+                applySignedInUser(result.user);
+                finish({ success: true });
+              } catch (credErr) {
+                console.error('Firebase credential sign-in error:', credErr);
+                const fallback = await runFirebasePopup();
+                finish(fallback);
+              }
+            },
+            error_callback: async (gsiErr) => {
+              if (gsiErr?.type === 'popup_closed') {
+                finish({
+                  success: false,
+                  error: 'Google sign-in was cancelled. Please try again.',
+                });
+                return;
+              }
+              console.warn('GSI error_callback, falling back to Firebase popup:', gsiErr);
+              const fallback = await runFirebasePopup();
+              finish(fallback);
             },
           });
           tokenClient.requestAccessToken();
         } catch (err) {
-          console.error('GSI token client error:', err);
-          resolve();
+          console.warn('GSI token client threw, falling back to Firebase popup:', err);
+          void runFirebasePopup().then(finish);
         }
       });
     }
 
-    try {
-      const result = await signInWithPopup(auth, googleProvider);
-      applySignedInUser(result.user);
-    } catch (err) {
-      console.error('Google sign in error:', err);
-    }
+    return runFirebasePopup();
   }, [applySignedInUser]);
 
   const signInWithAccount = useCallback(
