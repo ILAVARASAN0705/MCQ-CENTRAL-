@@ -32,37 +32,40 @@
   --glass-grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.032'/%3E%3C/svg%3E");
 
   /* Layer 1 — Ceramic Frosted Content Surfaces (Balanced Preset) */
-  --glass-content-bg: rgba(255, 255, 255, 0.78);
-  --glass-content-bg-hover: rgba(255, 255, 255, 0.90);
-  --glass-content-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.04) 55%, rgba(255, 255, 255, 0.14) 100%);
-  --glass-content-blur: 18px;
-  --glass-content-saturate: 155%;
+  --glass-content-bg: rgba(255, 255, 255, 0.84);
+  --glass-content-bg-hover: rgba(255, 255, 255, 0.94);
+  --glass-content-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.08) 52%, rgba(255, 255, 255, 0.22) 100%);
+  --glass-content-blur: 22px;
+  --glass-content-saturate: 170%;
 
-  /* Layer 2 — Floating Liquid Glass Chrome (Nav Pill, Headers, Dropdowns, Modals) */
-  --glass-chrome-bg: rgba(255, 255, 255, 0.58);
-  --glass-header-bg: rgba(255, 255, 255, 0.54);
-  --glass-modal-bg: rgba(255, 255, 255, 0.84);
-  --glass-chrome-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.08) 48%, rgba(255, 255, 255, 0.22) 100%);
-  --glass-chrome-blur: 28px;
-  --glass-chrome-saturate: 190%;
+  /* Layer 2 — Floating Liquid Glass Chrome (Nav Pill, Headers, Modals, Popovers) */
+  --glass-chrome-bg: rgba(255, 255, 255, 0.78);
+  --glass-header-bg: rgba(255, 255, 255, 0.78);
+  --glass-popover-bg: rgba(255, 255, 255, 0.93);
+  --glass-modal-bg: rgba(255, 255, 255, 0.94);
+  --glass-chrome-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.14) 48%, rgba(255, 255, 255, 0.28) 100%);
+  --glass-chrome-blur: 32px;
+  --glass-chrome-saturate: 205%;
+  --glass-popover-blur: 36px;
 
   /* Recessed Inset Surface (no redundant nested blur for smooth mobile FPS) */
-  --glass-inset-bg: rgba(255, 255, 255, 0.52);
-  --glass-inset-border: rgba(255, 255, 255, 0.72);
+  --glass-inset-bg: rgba(248, 250, 252, 0.76);
+  --glass-inset-border: rgba(255, 255, 255, 0.86);
 
   /* Directional Top-Left Specular Bevel Lighting */
-  --bevel-light: rgba(255, 255, 255, 0.92);
-  --bevel-mid: rgba(255, 255, 255, 0.74);
-  --bevel-soft: rgba(148, 163, 184, 0.24);
-  --bevel-inner-top: rgba(255, 255, 255, 0.95);
-  --bevel-inner-left: rgba(255, 255, 255, 0.65);
+  --bevel-light: rgba(255, 255, 255, 0.96);
+  --bevel-mid: rgba(255, 255, 255, 0.82);
+  --bevel-soft: rgba(148, 163, 184, 0.28);
+  --bevel-inner-top: rgba(255, 255, 255, 0.98);
+  --bevel-inner-left: rgba(255, 255, 255, 0.78);
 
-  /* Soft Tinted Ambient Shadows (never harsh pure black) */
-  --shadow-content: 0 10px 30px rgba(30, 58, 138, 0.06), 0 2px 6px rgba(15, 23, 42, 0.03);
-  --shadow-tile-hover: 0 16px 36px rgba(30, 58, 138, 0.10), 0 4px 10px rgba(15, 23, 42, 0.04);
-  --shadow-chrome: 0 16px 44px rgba(15, 23, 42, 0.12), 0 3px 10px rgba(30, 58, 138, 0.06);
-  --shadow-header: 0 6px 24px rgba(15, 23, 42, 0.05);
-  --shadow-modal: 0 28px 72px rgba(15, 23, 42, 0.18), 0 6px 20px rgba(15, 23, 42, 0.08);
+  /* Soft Tinted Ambient Shadows (depth separation without harsh black) */
+  --shadow-content: 0 12px 32px rgba(30, 58, 138, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
+  --shadow-tile-hover: 0 18px 40px rgba(30, 58, 138, 0.12), 0 4px 12px rgba(15, 23, 42, 0.05);
+  --shadow-chrome: 0 18px 46px rgba(15, 23, 42, 0.14), 0 4px 14px rgba(30, 58, 138, 0.08);
+  --shadow-popover: 0 26px 64px rgba(15, 23, 42, 0.20), 0 8px 22px rgba(30, 58, 138, 0.10);
+  --shadow-header: 0 6px 24px rgba(15, 23, 42, 0.06);
+  --shadow-modal: 0 32px 80px rgba(15, 23, 42, 0.24), 0 8px 24px rgba(15, 23, 42, 0.10);
 }
 
 /* Atmosphere 2: Kyoto Sage (Calm Botanical Light) */
@@ -107,84 +110,90 @@ html.dark {
   --glass-ink-muted: #94a3b8;
   --glass-grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
 
-  --glass-content-bg: rgba(15, 23, 42, 0.72);
-  --glass-content-bg-hover: rgba(30, 41, 59, 0.82);
-  --glass-content-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.01) 52%, rgba(148, 163, 184, 0.04) 100%);
+  --glass-content-bg: rgba(15, 23, 42, 0.80);
+  --glass-content-bg-hover: rgba(30, 41, 59, 0.88);
+  --glass-content-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.02) 52%, rgba(148, 163, 184, 0.06) 100%);
 
-  --glass-chrome-bg: rgba(15, 23, 42, 0.66);
-  --glass-header-bg: rgba(10, 15, 28, 0.68);
-  --glass-modal-bg: rgba(15, 23, 42, 0.88);
-  --glass-chrome-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(148, 163, 184, 0.06) 100%);
+  --glass-chrome-bg: rgba(15, 23, 42, 0.82);
+  --glass-header-bg: rgba(10, 15, 28, 0.84);
+  --glass-popover-bg: rgba(15, 23, 42, 0.94);
+  --glass-modal-bg: rgba(15, 23, 42, 0.94);
+  --glass-chrome-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.03) 48%, rgba(148, 163, 184, 0.08) 100%);
 
-  --glass-inset-bg: rgba(30, 41, 59, 0.56);
-  --glass-inset-border: rgba(148, 163, 184, 0.22);
+  --glass-inset-bg: rgba(30, 41, 59, 0.68);
+  --glass-inset-border: rgba(148, 163, 184, 0.26);
 
-  --bevel-light: rgba(255, 255, 255, 0.24);
-  --bevel-mid: rgba(255, 255, 255, 0.14);
-  --bevel-soft: rgba(148, 163, 184, 0.10);
-  --bevel-inner-top: rgba(255, 255, 255, 0.20);
-  --bevel-inner-left: rgba(255, 255, 255, 0.10);
+  --bevel-light: rgba(255, 255, 255, 0.28);
+  --bevel-mid: rgba(255, 255, 255, 0.16);
+  --bevel-soft: rgba(148, 163, 184, 0.16);
+  --bevel-inner-top: rgba(255, 255, 255, 0.22);
+  --bevel-inner-left: rgba(255, 255, 255, 0.12);
 
-  --shadow-content: 0 12px 34px rgba(0, 0, 0, 0.36), 0 2px 8px rgba(0, 0, 0, 0.22);
-  --shadow-tile-hover: 0 18px 42px rgba(0, 0, 0, 0.46), 0 4px 12px rgba(56, 189, 248, 0.08);
-  --shadow-chrome: 0 18px 48px rgba(0, 0, 0, 0.52), 0 4px 14px rgba(0, 0, 0, 0.32);
-  --shadow-header: 0 6px 24px rgba(0, 0, 0, 0.34);
-  --shadow-modal: 0 32px 80px rgba(0, 0, 0, 0.64), 0 8px 24px rgba(0, 0, 0, 0.38);
+  --shadow-content: 0 14px 36px rgba(0, 0, 0, 0.42), 0 2px 10px rgba(0, 0, 0, 0.28);
+  --shadow-tile-hover: 0 20px 46px rgba(0, 0, 0, 0.50), 0 4px 14px rgba(56, 189, 248, 0.12);
+  --shadow-chrome: 0 20px 52px rgba(0, 0, 0, 0.58), 0 6px 16px rgba(0, 0, 0, 0.36);
+  --shadow-popover: 0 28px 72px rgba(0, 0, 0, 0.68), 0 10px 26px rgba(0, 0, 0, 0.44);
+  --shadow-header: 0 8px 28px rgba(0, 0, 0, 0.40);
+  --shadow-modal: 0 34px 84px rgba(0, 0, 0, 0.72), 0 10px 28px rgba(0, 0, 0, 0.44);
 }
 
 /* ============================================================================
    Glass Clarity Presets (Clear Liquid / Balanced / High Contrast)
    ============================================================================ */
 
-/* Clear Liquid: Rich optical refraction and brighter specular highlights */
+/* Clear Liquid: Rich optical refraction while keeping floating overlays legible */
 html[data-glass-clarity="clear"] {
-  --glass-content-bg: rgba(255, 255, 255, 0.62);
-  --glass-content-bg-hover: rgba(255, 255, 255, 0.78);
-  --glass-content-blur: 24px;
-  --glass-content-saturate: 180%;
-  --glass-chrome-bg: rgba(255, 255, 255, 0.42);
-  --glass-header-bg: rgba(255, 255, 255, 0.38);
-  --glass-modal-bg: rgba(255, 255, 255, 0.74);
-  --glass-chrome-blur: 32px;
-  --glass-chrome-saturate: 210%;
-  --glass-inset-bg: rgba(255, 255, 255, 0.38);
+  --glass-content-bg: rgba(255, 255, 255, 0.72);
+  --glass-content-bg-hover: rgba(255, 255, 255, 0.86);
+  --glass-content-blur: 28px;
+  --glass-content-saturate: 195%;
+  --glass-chrome-bg: rgba(255, 255, 255, 0.68);
+  --glass-header-bg: rgba(255, 255, 255, 0.68);
+  --glass-popover-bg: rgba(255, 255, 255, 0.89);
+  --glass-modal-bg: rgba(255, 255, 255, 0.90);
+  --glass-chrome-blur: 36px;
+  --glass-chrome-saturate: 220%;
+  --glass-inset-bg: rgba(255, 255, 255, 0.58);
 }
 
 html[data-atmosphere="obsidian"][data-glass-clarity="clear"],
 html.dark[data-glass-clarity="clear"] {
-  --glass-content-bg: rgba(15, 23, 42, 0.54);
-  --glass-content-bg-hover: rgba(30, 41, 59, 0.68);
-  --glass-chrome-bg: rgba(15, 23, 42, 0.48);
-  --glass-header-bg: rgba(10, 15, 28, 0.50);
-  --glass-modal-bg: rgba(15, 23, 42, 0.78);
-  --glass-inset-bg: rgba(30, 41, 59, 0.40);
+  --glass-content-bg: rgba(15, 23, 42, 0.68);
+  --glass-content-bg-hover: rgba(30, 41, 59, 0.78);
+  --glass-chrome-bg: rgba(15, 23, 42, 0.72);
+  --glass-header-bg: rgba(10, 15, 28, 0.74);
+  --glass-popover-bg: rgba(15, 23, 42, 0.90);
+  --glass-modal-bg: rgba(15, 23, 42, 0.91);
+  --glass-inset-bg: rgba(30, 41, 59, 0.56);
 }
 
 /* High Contrast: Tinted high-opacity ceramic finish for daylight & accessibility */
 html[data-glass-clarity="high-contrast"] {
-  --glass-content-bg: rgba(255, 255, 255, 0.94);
-  --glass-content-bg-hover: rgba(255, 255, 255, 0.98);
+  --glass-content-bg: rgba(255, 255, 255, 0.96);
+  --glass-content-bg-hover: rgba(255, 255, 255, 0.99);
   --glass-content-blur: 10px;
   --glass-content-saturate: 120%;
-  --glass-chrome-bg: rgba(255, 255, 255, 0.92);
-  --glass-header-bg: rgba(255, 255, 255, 0.92);
-  --glass-modal-bg: rgba(255, 255, 255, 0.97);
+  --glass-chrome-bg: rgba(255, 255, 255, 0.95);
+  --glass-header-bg: rgba(255, 255, 255, 0.95);
+  --glass-popover-bg: rgba(255, 255, 255, 0.98);
+  --glass-modal-bg: rgba(255, 255, 255, 0.98);
   --glass-chrome-blur: 14px;
   --glass-chrome-saturate: 130%;
-  --glass-inset-bg: rgba(241, 245, 249, 0.88);
+  --glass-inset-bg: rgba(241, 245, 249, 0.90);
   --bevel-soft: rgba(148, 163, 184, 0.38);
 }
 
 html[data-atmosphere="obsidian"][data-glass-clarity="high-contrast"],
 html.dark[data-glass-clarity="high-contrast"] {
-  --glass-content-bg: rgba(15, 23, 42, 0.94);
-  --glass-content-bg-hover: rgba(30, 41, 59, 0.96);
-  --glass-chrome-bg: rgba(15, 23, 42, 0.92);
-  --glass-header-bg: rgba(10, 15, 28, 0.94);
-  --glass-modal-bg: rgba(15, 23, 42, 0.97);
-  --glass-inset-bg: rgba(30, 41, 59, 0.88);
-  --bevel-light: rgba(255, 255, 255, 0.30);
-  --bevel-soft: rgba(148, 163, 184, 0.24);
+  --glass-content-bg: rgba(15, 23, 42, 0.96);
+  --glass-content-bg-hover: rgba(30, 41, 59, 0.98);
+  --glass-chrome-bg: rgba(15, 23, 42, 0.95);
+  --glass-header-bg: rgba(10, 15, 28, 0.96);
+  --glass-popover-bg: rgba(15, 23, 42, 0.98);
+  --glass-modal-bg: rgba(15, 23, 42, 0.98);
+  --glass-inset-bg: rgba(30, 41, 59, 0.90);
+  --bevel-light: rgba(255, 255, 255, 0.32);
+  --bevel-soft: rgba(148, 163, 184, 0.28);
 }
 
 /* Automatic OS Reduced Transparency Accessibility Fallback */
@@ -193,15 +202,18 @@ html.dark[data-glass-clarity="high-contrast"] {
     --glass-content-bg: rgba(255, 255, 255, 0.95);
     --glass-chrome-bg: rgba(255, 255, 255, 0.95);
     --glass-header-bg: rgba(255, 255, 255, 0.95);
+    --glass-popover-bg: rgba(255, 255, 255, 0.98);
     --glass-modal-bg: rgba(255, 255, 255, 0.98);
     --glass-content-blur: 4px;
     --glass-chrome-blur: 6px;
+    --glass-popover-blur: 6px;
   }
   html[data-atmosphere="obsidian"],
   html.dark {
     --glass-content-bg: rgba(15, 23, 42, 0.96);
     --glass-chrome-bg: rgba(15, 23, 42, 0.96);
     --glass-header-bg: rgba(10, 15, 28, 0.96);
+    --glass-popover-bg: rgba(15, 23, 42, 0.98);
     --glass-modal-bg: rgba(15, 23, 42, 0.98);
   }
 }
@@ -356,12 +368,28 @@ html.dark[data-glass-clarity="high-contrast"] {
     var(--shadow-header);
 }
 
+.glass-popover,
+.glass-toast {
+  background-color: var(--glass-popover-bg);
+  background-image: var(--glass-grain), var(--glass-chrome-sheen);
+  background-size: 160px 160px, 100% 100%;
+  backdrop-filter: blur(var(--glass-popover-blur)) saturate(var(--glass-chrome-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-popover-blur)) saturate(var(--glass-chrome-saturate));
+  border: 1px solid var(--bevel-soft);
+  border-top-color: var(--bevel-light);
+  border-left-color: var(--bevel-mid);
+  box-shadow:
+    inset 0 1px 0 var(--bevel-inner-top),
+    inset 1px 0 0 var(--bevel-inner-left),
+    var(--shadow-popover);
+}
+
 .glass-modal {
   background-color: var(--glass-modal-bg);
   background-image: var(--glass-grain), var(--glass-chrome-sheen);
   background-size: 160px 160px, 100% 100%;
-  backdrop-filter: blur(var(--glass-chrome-blur)) saturate(var(--glass-chrome-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-chrome-blur)) saturate(var(--glass-chrome-saturate));
+  backdrop-filter: blur(var(--glass-popover-blur)) saturate(var(--glass-chrome-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-popover-blur)) saturate(var(--glass-chrome-saturate));
   border: 1px solid var(--bevel-soft);
   border-top-color: var(--bevel-light);
   border-left-color: var(--bevel-mid);
