@@ -193,6 +193,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAuthReady(true);
 
       if (user && !user.isAnonymous) {
+        setIsAuthModalOpen(false);
         const cached = loadScopedProfile(user.uid);
         const derivedName =
           user.displayName ||
@@ -502,6 +503,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // ignore
       }
       setUserProfile(DEFAULT_PROFILE);
+      setIsSettingsModalOpen(false);
+      setIsAuthModalOpen(false);
       await signOut(auth);
       setFirebaseUser(null);
     } catch (err) {

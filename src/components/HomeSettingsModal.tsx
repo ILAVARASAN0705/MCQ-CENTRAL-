@@ -433,14 +433,14 @@ export const HomeSettingsModal: React.FC<HomeSettingsModalProps> = ({
                       <button
                         type="button"
                         onClick={handleSignOut}
-                        className="px-3 py-1.5 rounded-xl glass-inset hover:bg-white/80 dark:hover:bg-white/12 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                        className="px-3 py-1.5 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/80 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
                       >
                         <LogOut className="w-3.5 h-3.5" />
-                        <span>Sign Out</span>
+                        <span>Log Out</span>
                       </button>
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                      <strong>Sign Out</strong> logs out of your Google account. To leave only a specific event group, open{' '}
+                      <strong>Log Out</strong> signs out of your Google account. To leave only a specific event group, open{' '}
                       <button
                         type="button"
                         onClick={() => setSettingsActiveTab('invites')}

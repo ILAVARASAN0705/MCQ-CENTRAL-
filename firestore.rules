@@ -507,7 +507,7 @@ service cloud.firestore {
         (request.auth.token.email_verified == true &&
           resource.data.invitedEmail is string &&
           resource.data.invitedEmail != '' &&
-          resource.data.invitedEmail == request.auth.token.email)
+          resource.data.invitedEmail.lower() == request.auth.token.email.lower())
       );
       allow create: if isAuthenticated() &&
         isValidEventInvite(request.resource.data, inviteCode) &&

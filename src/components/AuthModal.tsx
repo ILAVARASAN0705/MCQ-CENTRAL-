@@ -3,11 +3,11 @@ import { X, ShieldCheck, CalendarDays } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 export const AuthModal: React.FC = () => {
-  const { isAuthModalOpen, setIsAuthModalOpen, signInWithGoogle } = useApp();
+  const { isAuthModalOpen, setIsAuthModalOpen, isAuthenticatedUser, signInWithGoogle } = useApp();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  if (!isAuthModalOpen) return null;
+  if (!isAuthModalOpen || isAuthenticatedUser) return null;
 
   const handleGoogleClick = async () => {
     setAuthError(null);

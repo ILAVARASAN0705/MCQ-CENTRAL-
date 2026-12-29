@@ -278,7 +278,12 @@ export async function syncSubcollectionDiff<K extends SubcollectionKey>(
     const id = toFirestoreItemId(item.id, subKey.slice(0, 4));
     nextIds.add(id);
     const nextHash = stableComparableString(subKey, item);
-    if (prevById.get(id) !== nextHash) {
+    if (subKey === 'activityLogs') {
+      // Activity logs are strictly append-only (Managers only have create permission, never update)
+      if (!prevById.has(id)) {
+        toUpsert.push(sanitizeSubcollectionItem(subKey, item));
+      }
+    } else if (prevById.get(id) !== nextHash) {
       toUpsert.push(sanitizeSubcollectionItem(subKey, item));
     }
   }
@@ -311,7 +316,11 @@ export async function syncSubcollectionDiff<K extends SubcollectionKey>(
     for (const op of chunk) {
       const ref = doc(db, 'users', ownerId, 'eventWorkspaces', eventId, subKey, op.docId);
       if (op.type === 'set') {
-        batch.set(ref, op.payload, { merge: true });
+        if (subKey === 'activityLogs') {
+          batch.set(ref, op.payload);
+        } else {
+          batch.set(ref, op.payload, { merge: true });
+        }
       } else {
         batch.delete(ref);
       }

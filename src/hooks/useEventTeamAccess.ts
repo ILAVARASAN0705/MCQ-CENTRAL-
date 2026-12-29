@@ -87,6 +87,7 @@ export interface JoinedEventRef {
 const DEVICE_ROLE_STORAGE_KEY = 'wesphere_event_device_role_v1';
 const DEVICE_MEMBER_STORAGE_KEY = 'wesphere_event_device_member_v1';
 const ADMIN_PIN_STORAGE_KEY = 'wesphere_event_admin_pin_v1';
+const ACTIVE_JOINED_GROUP_STORAGE_KEY = 'wesphere_active_joined_group_v1';
 
 const MANAGER_ALLOWED_UPDATE_KEYS = [
   'tasks',
@@ -184,9 +185,23 @@ export function useEventTeamAccess({
   const [rawEmailInvites, setRawEmailInvites] = useState<EventInviteRecord[]>(
     []
   );
-  const [activeJoinedRef, setActiveJoinedRef] = useState<JoinedEventRef | null>(
+  const [activeJoinedRef, setActiveJoinedRefState] = useState<JoinedEventRef | null>(
     null
   );
+  const setActiveJoinedRef = useCallback((next: JoinedEventRef | null) => {
+    setActiveJoinedRefState(next);
+    const uid = auth.currentUser?.uid || null;
+    try {
+      const key = getScopedStorageKey(ACTIVE_JOINED_GROUP_STORAGE_KEY, uid);
+      if (next) {
+        localStorage.setItem(key, next.id);
+      } else {
+        localStorage.setItem(key, 'own');
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
   const [sharedEventData, setSharedEventData] =
     useState<ManagedEventItem | null>(null);
   const [sharedSyncError, setSharedSyncError] = useState<string | null>(null);
@@ -273,7 +288,7 @@ export function useEventTeamAccess({
         setWorkspaceMembers([]);
         setJoinedEvents([]);
         setRawEmailInvites([]);
-        setActiveJoinedRef(null);
+        setActiveJoinedRefState(null);
         setSharedEventData(null);
         setSharedSyncError(null);
         setAccessError(null);
@@ -421,11 +436,28 @@ export function useEventTeamAccess({
     const unsub = onSnapshot(
       joinedQ,
       (snap) => {
-        setJoinedEvents(
-          snap.docs
-            .map((d) => d.data() as JoinedEventRef)
-            .filter((j) => j.role === 'manager')
-        );
+        const list = snap.docs
+          .map((d) => d.data() as JoinedEventRef)
+          .filter((j) => j.role === 'manager');
+        setJoinedEvents(list);
+        setActiveJoinedRefState((current) => {
+          if (current) {
+            const refreshed = list.find((j) => j.id === current.id);
+            return refreshed || null;
+          }
+          try {
+            const saved = localStorage.getItem(
+              getScopedStorageKey(ACTIVE_JOINED_GROUP_STORAGE_KEY, uid)
+            );
+            if (saved && saved !== 'own') {
+              const matched = list.find((j) => j.id === saved);
+              if (matched) return matched;
+            }
+          } catch {
+            // ignore
+          }
+          return null;
+        });
       },
       (err) => {
         console.warn('Joined events listener error:', err);
